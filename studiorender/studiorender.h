@@ -411,7 +411,7 @@ private:
 		DecalId_t m_nDecalId;
 	};
 
-	typedef CUtlFixedLinkedList< DecalLRU_t >::IndexType_t DecalLRUListIndex_t;
+	typedef CUtlLinkedList< DecalLRU_t, int >::IndexType_t DecalLRUListIndex_t;
 
 private:
 	void SetLightingRenderState();
@@ -655,7 +655,7 @@ private:
 	CUtlLinkedList< DecalMaterial_t, unsigned short, true >	m_DecalMaterial;
 
 	// Stores all decal lists that have been made
-	CUtlFixedLinkedList< DecalModelList_t >	m_DecalList;
+	CUtlLinkedList< DecalModelList_t, int >	m_DecalList;
 	CThreadFastMutex m_DecalMutex;
 
 	// Stores all shadows to be cast on the current object
@@ -707,7 +707,7 @@ private:
 	bool m_bDrawTranslucentSubModels : 1;
 
 	DecalId_t	m_nDecalId;
-	CUtlFixedLinkedList< DecalLRU_t > m_DecalLRU;
+	CUtlLinkedList< DecalLRU_t, int > m_DecalLRU;
 
 	FlashlightState_t *m_pCurrentFlashlight;
 

@@ -1041,7 +1041,12 @@ void CInputSystem::FindNewDevices( void )
 				} 
 			}
 #else
+			// On macOS, re-scanning IOKit HID devices every 5s calls IOCreatePlugInInterfaceForService/dlopen
+			// on every built-in HID device (trackpad, keyboard, sensors) and stalls the main thread.
+			// Joysticks are already initialized once at startup; skip periodic re-polling on OSX.
+#ifndef OSX
 			InitializeJoysticks();
+#endif
 #endif
 			if ( bFound )
 			{

@@ -1121,7 +1121,12 @@ def main():
     parser.add_argument("targets", nargs="*", default=["tier0"])
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 8)
     parser.add_argument("-f", "--force", action="store_true")
+    parser.add_argument("--opt", action="store_true", help="Build with -O3 -mcpu=native -gline-tables-only")
     args = parser.parse_args()
+
+    if args.opt:
+        COMMON_CFLAGS[:] = [c for c in COMMON_CFLAGS if c not in ("-O1", "-g")]
+        COMMON_CFLAGS[2:2] = ["-mcpu=native", "-O3", "-gline-tables-only"]
 
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     LIB_DIR.mkdir(parents=True, exist_ok=True)
