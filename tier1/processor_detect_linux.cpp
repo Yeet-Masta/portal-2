@@ -11,8 +11,12 @@
 #include "tier0/memdbgon.h"
 
 
+#if defined(__aarch64__) || defined(__arm64__)
+#define cpuid(in,a,b,c,d) do { (a)=0; (b)=0; (c)=0; (d)=0; } while(0)
+#else
 #define cpuid(in,a,b,c,d)												\
 	asm("pushl %%ebx\n\t" "cpuid\n\t" "movl %%ebx,%%esi\n\t" "pop %%ebx": "=a" (a), "=S" (b), "=c" (c), "=d" (d) : "a" (in));
+#endif
 
 bool CheckMMXTechnology(void)
 {

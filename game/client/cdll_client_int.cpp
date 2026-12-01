@@ -2632,14 +2632,20 @@ void CHLClient::PrecacheMovie( const char *pMovieName )
 	
 	// hint the movie system to precache our movie resource
 	m_CachedMovies.AddString( pMovieName );
-	g_pBIK->PrecacheMovie( pMovieName );
+	if ( g_pBIK )
+	{
+		g_pBIK->PrecacheMovie( pMovieName );
+	}
 }
 
 void CHLClient::UncacheAllMovies()
 {
-	for ( int i = 0; i < m_CachedMovies.GetNumStrings(); i++ )
+	if ( g_pBIK )
 	{
-		g_pBIK->EvictPrecachedMovie( m_CachedMovies.String( i ) );
+		for ( int i = 0; i < m_CachedMovies.GetNumStrings(); i++ )
+		{
+			g_pBIK->EvictPrecachedMovie( m_CachedMovies.String( i ) );
+		}
 	}
 	m_CachedMovies.RemoveAll();
 }

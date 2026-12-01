@@ -67,7 +67,7 @@ SendProp SendPropEHandle(
 	int sizeofVar,
 	SendVarProxyFn proxyFn )
 {
-	return SendPropInt( pVarName, offset, sizeofVar, NUM_NETWORKED_EHANDLE_BITS, SPROP_UNSIGNED|flags, proxyFn );
+	return SendPropInt( pVarName, offset, sizeof(int), NUM_NETWORKED_EHANDLE_BITS, SPROP_UNSIGNED|flags, proxyFn );
 }
 
 SendProp SendPropIntWithMinusOneFlag( char *pVarName, int offset, int sizeofVar, int nBits, SendVarProxyFn proxyFn )

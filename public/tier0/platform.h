@@ -967,7 +967,11 @@ typedef void * HINSTANCE;
 	#if defined( _PS3 )
 		#define DebuggerBreak() {  __asm volatile ("tw 31,1,1"); } 
 	#elif defined( OSX )
-		#define DebuggerBreak()  if ( Plat_IsInDebugSession() ) __asm ( "int $3" ); else { raise(SIGTRAP); }
+		#if defined( __aarch64__ ) || defined( __arm64__ )
+			#define DebuggerBreak()  if ( Plat_IsInDebugSession() ) __builtin_debugtrap(); else { raise(SIGTRAP); }
+		#else
+			#define DebuggerBreak()  if ( Plat_IsInDebugSession() ) __asm ( "int $3" ); else { raise(SIGTRAP); }
+		#endif
 	#elif defined( PLATFORM_CYGWIN ) || defined( PLATFORM_POSIX )
 		#define DebuggerBreak()		__asm__( "int $0x3;")
 	#else
@@ -1087,7 +1091,11 @@ PLATFORM_INTERFACE void Plat_MessageBox( const char *pTitle, const tchar *pMessa
 #define _wtoi64(arg) wcstoll(arg, NULL, 10)
 
 #ifndef _PS3
+#ifdef PLATFORM_64BITS
+typedef void *HMODULE;
+#else
 typedef uint32 HMODULE;
+#endif
 #endif
 typedef void *HANDLE;
 #define __cdecl
@@ -1190,7 +1198,7 @@ typedef int socklen_t;
 // Works for PS3 
 	inline void SetupFPUControlWord()
 	{
-#ifdef _PS3
+#if defined(_PS3) || defined(__aarch64__) || defined(__arm64__)
 // TODO: PS3 compiler spits out the following errors:
 // C:/tmp/ccIN0aaa.s: Assembler messages:
 // C:/tmp/ccIN0aaa.s(80): Error: Unrecognized opcode: `fnstcw'
@@ -1209,7 +1217,7 @@ typedef int socklen_t;
 // Works for PS3 
 	inline void SetupFPUControlWord()
 	{
-#ifdef _PS3
+#if defined(_PS3) || defined(__aarch64__) || defined(__arm64__)
 // TODO: PS3 compiler spits out the following errors:
 // C:/tmp/ccIN0aaa.s: Assembler messages:
 // C:/tmp/ccIN0aaa.s(80): Error: Unrecognized opcode: `fnstcw'
@@ -1546,6 +1554,10 @@ inline uint64 Plat_Rdtsc()
 	uint32 lo, hi;
 	__asm__ __volatile__ ( "rdtsc" : "=a" (lo), "=d" (hi));
 	return ( ( ( uint64 )hi ) << 32 ) | lo;
+#elif defined( __aarch64__ ) || defined( __arm64__ )
+	uint64 val;
+	__asm__ __volatile__ ( "mrs %0, cntvct_el0" : "=r" (val) );
+	return val;
 #else
 #error
 #endif

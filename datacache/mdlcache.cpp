@@ -712,7 +712,7 @@ private:
 
 	IMDLCacheNotify *m_pCacheNotify;
 
-	CUtlFixedLinkedList< AsyncInfo_t > m_PendingAsyncs;
+	CUtlLinkedList< AsyncInfo_t, int > m_PendingAsyncs;
 
 	CThreadFastMutex m_QueuedLoadingMutex;
 	CThreadFastMutex m_AsyncMutex;
@@ -4235,7 +4235,7 @@ void CMDLCache::QueuedLoaderCallback_MDL( void *pContext, void *pContext2, const
 
 	// journal each incoming buffer
 	ModelParts_t *pModelParts = (ModelParts_t *)pContext;
-	ModelParts_t::BufferType_t bufferType = static_cast< ModelParts_t::BufferType_t >((int)pContext2);
+	ModelParts_t::BufferType_t bufferType = static_cast< ModelParts_t::BufferType_t >((int)(intp)pContext2);
 	pModelParts->Buffers[bufferType].SetExternalBuffer( (void *)pData, nSize, nSize, CUtlBuffer::READ_ONLY );
 	pModelParts->nLoadedParts += (1 << bufferType);
 

@@ -192,7 +192,7 @@ public:
 	char		m_FriendsName[MAX_PLAYER_NAME_LENGTH];
 
 
-	CUtlFixedLinkedList< CEventInfo > events;	// list of received events
+	CUtlLinkedList< CEventInfo, int > events;	// list of received events
 
 // demo loop control
 	int			demonum;		                  // -1 = don't play demos

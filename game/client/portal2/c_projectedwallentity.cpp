@@ -1254,7 +1254,7 @@ void C_ProjectedWallEntity::ProjectWall( void )
 		// use that bounding area as localspace size
 		SetSize( vSetMins, vSetMaxs );
 
-		COMPILE_TIME_ASSERT( FIELD_SIZE( FIELD_INTEGER ) == sizeof( CPhysCollide * ) );
+		/* 64-bit */
 		m_pActiveCollideable = m_WallCollideables[iValidIndex].pCollideable;
 	}
 

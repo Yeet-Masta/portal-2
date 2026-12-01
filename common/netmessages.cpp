@@ -157,7 +157,7 @@ bool CLC_ClientInfo::ReadFromBuffer( bf_read &buffer )
 	VPROF( "CLC_ClientInfo::ReadFromBuffer" );
 
 	m_nServerCount = buffer.ReadLong();
-	m_nSendTableCRC = buffer.ReadLong();
+	m_nSendTableCRC = buffer.ReadUBitLong( 32 );
 	m_bIsHLTV = buffer.ReadOneBit()!=0;
 #if defined( REPLAY_ENABLED )
 	m_bIsReplay = buffer.ReadOneBit()!=0;
@@ -701,10 +701,10 @@ bool SVC_ServerInfo::ReadFromBuffer( bf_read &buffer )
 	m_bIsReplay		= buffer.ReadOneBit()!=0;
 #endif
 	m_bIsDedicated	= buffer.ReadOneBit()!=0;
-	m_nClientCRC	= buffer.ReadLong();  // To prevent cheating with hacked client dlls
-	m_nStringTableCRC	= buffer.ReadLong(); 
+	m_nClientCRC	= buffer.ReadUBitLong( 32 );  // To prevent cheating with hacked client dlls
+	m_nStringTableCRC	= buffer.ReadUBitLong( 32 ); 
 	m_nMaxClasses	= buffer.ReadWord();
-	m_nMapCRC		= buffer.ReadLong(); // To prevent cheating with hacked maps
+	m_nMapCRC		= buffer.ReadUBitLong( 32 ); // To prevent cheating with hacked maps
 	m_nPlayerSlot	= buffer.ReadByte();
 	m_nMaxClients	= buffer.ReadByte();
 	m_fTickInterval	= buffer.ReadFloat();

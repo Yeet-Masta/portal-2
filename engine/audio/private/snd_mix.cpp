@@ -1461,9 +1461,9 @@ void Mix255_SIMD( CMixData & data )
 	samplex4 * pCenterDst = ( samplex4 * )data.pbufcenter3;		// Although for center, we only care about left, we are going to do the full calculation anyway
 	samplex4 * pCenterSrc2 = ( samplex4 * )data.pbufcenter2;	// We can still do 2 lefts at a time
 
-	int nAddresses = (int)pDst | (int)pSrc1 | (int)pSrc2;
-	nAddresses |= (int)pRearDst | (int)pRearSrc2;
-	nAddresses |= (int)pCenterDst | (int)pCenterSrc2;
+	int nAddresses = (intp)pDst | (intp)pSrc1 | (intp)pSrc2;
+	nAddresses |= (intp)pRearDst | (intp)pRearSrc2;
+	nAddresses |= (intp)pCenterDst | (intp)pCenterSrc2;
 	if ( ( nAddresses & 0xf ) == 0 )
 	{
 		// Addresses are 16 bytes aligned, we can VMX it
@@ -1611,9 +1611,9 @@ void Mix555_SIMD( CMixData & data )
 	samplex4 * pCenterSrc1 = ( samplex4 * )data.pbufcenter1;		// We can still do 2 lefts at a time
 	samplex4 * pCenterSrc2 = ( samplex4 * )data.pbufcenter2;
 
-	int nAddresses = (int)pDst | (int)pSrc1 | (int)pSrc2;
-	nAddresses |= (int)pRearDst | (int)pRearSrc1 | (int)pRearSrc2;
-	nAddresses |= (int)pCenterDst | (int)pCenterSrc1 | (int)pCenterSrc2;
+	int nAddresses = (intp)pDst | (intp)pSrc1 | (intp)pSrc2;
+	nAddresses |= (intp)pRearDst | (intp)pRearSrc1 | (intp)pRearSrc2;
+	nAddresses |= (intp)pCenterDst | (intp)pCenterSrc1 | (intp)pCenterSrc2;
 	if ( ( nAddresses & 0xf ) == 0 )
 	{
 		// Addresses are 16 bytes aligned, we can VMX it
@@ -2565,7 +2565,7 @@ void CChannelCullList::Initialize( CChannelList &list )
 		{
 			m_channelInfo[i].m_vol = ChannelLoudestCurVolume(ch);
 			AssertMsg(m_channelInfo[i].m_vol >= 0, "Sound channel has a negative volume?");
-			m_channelInfo[i].m_nameHash = (unsigned int) ch->sfx;
+			m_channelInfo[i].m_nameHash = (unsigned int)(uintptr_t) ch->sfx;
 		}
 		else
 		{
@@ -2600,7 +2600,7 @@ void CChannelCullList::Initialize( CChannelList &list )
 			 ++j )
 		{
 			// j steps through the sorted list until we find ourselves:
-			if (m_channelInfo[j].m_nameHash == (unsigned int)(ch->sfx))
+			if (m_channelInfo[j].m_nameHash == (unsigned int)(uintptr_t)(ch->sfx))
 			{
 				// that's another channel playing this sound but louder than me
 				++howManyLouder;

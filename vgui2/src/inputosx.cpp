@@ -2285,11 +2285,19 @@ void CInputOSX::SurfaceGetCursorPos( int &x, int &y )
 	}
 	else
 	{
+#ifdef PLATFORM_64BITS
+		CGEventRef ev = CGEventCreate( NULL );
+		CGPoint cgpt = CGEventGetLocation( ev );
+		CFRelease( ev );
+		x = (int)cgpt.x;
+		y = (int)cgpt.y;
+#else
 		::Point pnt;
 		GetGlobalMouse( &pnt );
 		
 		x = pnt.h;
 		y = pnt.v;
+#endif
 		
 		// translate into coordinates relative to surface
 		int px, py, pw, pt;

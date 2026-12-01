@@ -117,6 +117,10 @@ public:
 
 #ifdef USE_NATIVE_SLIST
 		InitializeSListHead( &m_Head );
+#elif defined(PLATFORM_64BITS)
+		m_Head.value.Next = NULL;
+		m_Head.value.Depth = 0;
+		m_Head.value.Sequence = 0;
 #else
 		m_Head.value64 = (int64)0;
 #endif
@@ -144,6 +148,14 @@ public:
 #else
 		return (TSLNodeBase_t *)InterlockedPushEntrySList( &m_Head, pNode );
 #endif
+#elif defined(PLATFORM_64BITS)
+		AUTO_LOCK( m_Lock );
+		TSLNodeBase_t *pOld = m_Head.value.Next;
+		pNode->Next = pOld;
+		m_Head.value.Next = pNode;
+		m_Head.value.Depth++;
+		m_Head.value.Sequence++;
+		return pOld;
 #else
 		TSLHead_t oldHead;
 		TSLHead_t newHead;
@@ -182,6 +194,13 @@ public:
 		TSLNodeBase_t *pNode = (TSLNodeBase_t *)InterlockedPopEntrySList( &m_Head );
 #endif
 		return pNode;
+#elif defined(PLATFORM_64BITS)
+		AUTO_LOCK( m_Lock );
+		TSLNodeBase_t *pNode = m_Head.value.Next;
+		if ( !pNode ) return NULL;
+		m_Head.value.Next = pNode->Next;
+		m_Head.value.Depth--;
+		return pNode;
 #else
 		TSLHead_t oldHead;
 		TSLHead_t newHead;
@@ -217,6 +236,13 @@ public:
 #if defined( _X360 ) || defined( _PS3 )
 		__lwsync(); // read-acquire barrier
 #endif
+		return pBase;
+#elif defined(PLATFORM_64BITS)
+		AUTO_LOCK( m_Lock );
+		TSLNodeBase_t *pBase = m_Head.value.Next;
+		if ( !pBase ) return NULL;
+		m_Head.value.Next = NULL;
+		m_Head.value.Depth = 0;
 		return pBase;
 #else
 		TSLHead_t oldHead;
@@ -258,6 +284,9 @@ public:
 
 private:
 	TSLHead_t m_Head;
+#if defined(PLATFORM_64BITS) && !defined(USE_NATIVE_SLIST)
+	mutable CThreadFastMutex m_Lock;
+#endif
 }
 TSLIST_HEAD_ALIGN_POST;
 

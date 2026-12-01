@@ -874,7 +874,7 @@ public:
 	bool IsTextureResident( ShaderAPITextureHandle_t textureHandle );
 	FORCEINLINE bool TextureIsAllocated( ShaderAPITextureHandle_t hTexture )
 	{
-		return m_Textures.IsValidIndex( hTexture ) && ( GetTexture( hTexture ).m_Flags & Texture_t::IS_ALLOCATED );
+		return ( hTexture != INVALID_SHADERAPI_TEXTURE_HANDLE ) && m_Textures.IsValidIndex( hTexture ) && ( GetTexture( hTexture ).m_Flags & Texture_t::IS_ALLOCATED );
 	}
 	FORCEINLINE void AssertValidTextureHandle( ShaderAPITextureHandle_t textureHandle )
 	{
@@ -1775,7 +1775,7 @@ private:
 	unsigned char m_ModifyTextureLockedFace;
 
 	// Stores all textures
-	CUtlFixedLinkedList< Texture_t >	m_Textures;
+	CUtlLinkedList< Texture_t, int >	m_Textures;
 #ifdef _PS3
 	CUtlVector< ShaderAPITextureHandle_t > m_ArtificialTextureHandles;
 	struct DepthBufferCacheEntry_t
@@ -8652,11 +8652,16 @@ void CShaderAPIDx8::CreateTextureHandles( ShaderAPITextureHandle_t *handles, int
 
 	MEM_ALLOC_CREDIT();
 
+	if ( m_Textures.Count() == 0 )
+	{
+		int dummy = m_Textures.AddToTail();
+		m_Textures[dummy].m_Flags = 0;
+	}
 	int idxCreating = 0;
 	ShaderAPITextureHandle_t hTexture;
 	for ( hTexture = m_Textures.Head(); hTexture != m_Textures.InvalidIndex(); hTexture = m_Textures.Next( hTexture ) )
 	{
-		if ( !( m_Textures[hTexture].m_Flags & Texture_t::IS_ALLOCATED ) )
+		if ( hTexture != INVALID_SHADERAPI_TEXTURE_HANDLE && !( m_Textures[hTexture].m_Flags & Texture_t::IS_ALLOCATED ) )
 		{
 			handles[ idxCreating ++ ] = hTexture;
 			if ( idxCreating >= count )

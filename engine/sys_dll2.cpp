@@ -578,7 +578,7 @@ bool CEngineAPI::Connect( CreateInterfaceFn factory )
 
 	g_pHammer = (IHammer*)factory( INTERFACEVERSION_HAMMER, NULL );
 
-#if defined(OSX)
+#if defined(OSX) && !defined(USE_SDL)
 	g_pLauncherMgr = (ILauncherMgr *)factory( COCOAMGR_INTERFACE_VERSION, NULL );
 #endif
 #ifdef USE_SDL
@@ -972,11 +972,15 @@ void CEngineAPI::PumpMessagesEditMode( bool &bIdle, long &lIdleCount )
 		OSErr ret = SendEventToEventTarget (theEvent, theTarget);
 		if ( ret != noErr )
 		{
+			#if !defined(USE_SDL)
 			EventRecord clevent;
 			ConvertEventRefToEventRecord( theEvent, &clevent);
-			if ( clevent.what==kHighLevelEvent ) 
+			if ( clevent.what==kHighLevelEvent )
+#else
+			if ( false )
+#endif 
 			{
-				AEProcessAppleEvent( &clevent );
+				// AEProcessAppleEvent( &clevent );
 			}
 		}
 	 
@@ -1043,6 +1047,16 @@ bool CEngineAPI::MainLoop()
 		ActivateEditModeShaders( false );
 
 		eng->Frame();
+
+		if ( const char *szShot = getenv( "PORTAL2_AUTOSHOT_FRAME" ) )
+		{
+			static int s_nFrameCount = 0;
+			int nTarget = atoi( szShot );
+			if ( nTarget > 0 && ++s_nFrameCount == nTarget )
+			{
+				Cbuf_AddText( Cbuf_GetCurrentPlayer(), "screenshot\n" );
+			}
+		}
 
 		// Reactivate edit mode shaders (in Edit mode only...)
 		ActivateEditModeShaders( true );

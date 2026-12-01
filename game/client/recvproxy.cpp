@@ -65,7 +65,7 @@ RecvProp RecvPropEHandle(
 	int sizeofVar,
 	RecvVarProxyFn proxyFn )
 {
-	return RecvPropInt( pVarName, offset, sizeofVar, 0, proxyFn );
+	return RecvPropInt( pVarName, offset, sizeof(int), 0, proxyFn );
 }
 
 

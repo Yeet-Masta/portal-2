@@ -304,6 +304,8 @@ public:
 	{
 #ifdef _WIN32
 	return m_bHave_WGL_EXT_swap_control_tear;
+#elif defined(OSX)
+	return false;
 #else
 	return m_bHave_GLX_EXT_swap_control_tear;
 #endif

@@ -893,7 +893,7 @@ void CVideoMode_Common::InvalidateWindow()
     {
 #if defined( WIN32 ) && !defined( USE_SDL )
         InvalidateRect( (HWND)game->GetMainWindow(), NULL, FALSE );
-#elif OSX
+#elif defined(OSX) && !defined(USE_SDL)
         int x,y,w,t;
         game->GetWindowRect( &x,&y,&w,&t);
         Rect bounds = { 0,0,w,t}; // inval is in local co-ords
@@ -979,8 +979,10 @@ void CVideoMode_Common::DrawNullBackground( void *hHDC, int w, int h )
 #if !defined( _WIN32 ) && !defined( _PS3 )
 
 typedef unsigned char BYTE;
+#if !defined(OSX) || !defined(PLATFORM_64BITS)
 typedef signed long LONG;
 typedef unsigned long ULONG;
+#endif
 
 typedef char * LPSTR;
 
@@ -2420,8 +2422,8 @@ void CVideoMode_MaterialSystem::RestoreVideo( void )
 #if defined( WIN32 ) && !defined( USE_SDL )
     ShowWindow( (HWND)game->GetMainWindow(), SW_SHOWNORMAL );
 #elif OSX
-    ShowWindow( (WindowRef)game->GetMainWindow() );
-    CollapseWindow( (WindowRef)game->GetMainWindow(), false );
+    SDL_ShowWindow( (SDL_Window *)game->GetMainWindow() ); SDL_RestoreWindow( (SDL_Window *)game->GetMainWindow() );
+    
 #elif defined( _PS3 )
 #elif LINUX
 // 	XMapWindow( g_pLauncherMgr->GetDisplay(), (Window)game->GetMainWindow() );
@@ -2450,7 +2452,7 @@ void CVideoMode_MaterialSystem::ReleaseFullScreen( void )
     ChangeDisplaySettings( NULL, 0 );
     ShowWindow( (HWND)game->GetMainWindow(), SW_MINIMIZE );
 #elif OSX
-    CollapseWindow( (WindowRef)game->GetMainWindow(), true );
+    SDL_MinimizeWindow( (SDL_Window *)game->GetMainWindow() );
 
 	if (!CommandLine()->FindParm("-keepmousehooked"))
 	{

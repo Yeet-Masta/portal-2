@@ -42,6 +42,7 @@
 #include "vstdlib/random.h"
 
 #pragma warning(push, 3)
+#include <set>
 #include "squirrel.h"
 #include "sqstdaux.h"
 #include "sqstdstring.h"
@@ -1009,8 +1010,8 @@ public:
 	//-------------------------------------------------------------
 	virtual bool RegisterClass( ScriptClassDesc_t *pClassDesc )
 	{
-		COMPILE_TIME_ASSERT( sizeof(pClassDesc) == sizeof(int) );
-		if ( m_TypeMap.Find( (int)pClassDesc ) != m_TypeMap.InvalidHandle() )
+		uint32 key = (uint32)((uintptr_t)pClassDesc ^ ((uintptr_t)pClassDesc >> 32));
+		if ( m_TypeMap.Find( key ) != m_TypeMap.InvalidHandle() )
 		{
 			return true;
 		}
@@ -1061,7 +1062,7 @@ public:
 			// more setup required for inheritance?
 		}
 		sq_settop(m_hVM, top);
-		m_TypeMap.Insert( (int)pClassDesc, newClass._unVal.pClass );
+		m_TypeMap.Insert( (uint32)((uintptr_t)pClassDesc ^ ((uintptr_t)pClassDesc >> 32)), newClass._unVal.pClass );
 		return true;
 	}
 
@@ -1070,7 +1071,7 @@ public:
 	//-------------------------------------------------------------
 	bool CreateNativeInstance( ScriptClassDesc_t *pDesc, SQUserPointer ud,SQRELEASEHOOK hook )
 	{
-		sq_pushobject( m_hVM, SQObjectPtr(m_TypeMap[m_TypeMap.Find((int)pDesc)]) );
+		sq_pushobject( m_hVM, SQObjectPtr(m_TypeMap[m_TypeMap.Find((uint32)((uintptr_t)pDesc ^ ((uintptr_t)pDesc >> 32)))]) );
 		if(SQ_FAILED(sq_createinstance(m_hVM,-1))) 
 		{
 			sq_pop( m_hVM, 1 );
@@ -1349,7 +1350,7 @@ public:
 			sq_pushobject( m_hVM, *((HSQOBJECT *)hScope) );
 		}
 
-		int nReturnValue;
+		SQInteger nReturnValue;
 
 		sq_pushinteger(m_hVM, nIterator);
 
@@ -1799,7 +1800,7 @@ private:
 							return SQ_ERROR;
 						}
 					}
-				case FIELD_INTEGER:		params[i] = sa.GetInt( i + 2 ); break;
+				case FIELD_INTEGER:		params[i] = (int)sa.GetInt( i + 2 ); break;
 				case FIELD_BOOLEAN:		params[i] = sa.GetBool( i + 2 ); break;
 				case FIELD_CHARACTER:	params[i] = sa.GetString( i + 2 )[0]; break;
 				case FIELD_HSCRIPT:
@@ -2172,7 +2173,7 @@ private:
 				sq_remove( m_hVM, -2 );
 				break;
 			}
-		case FIELD_INTEGER:		sq_pushinteger( m_hVM, value ); break;
+		case FIELD_INTEGER:		sq_pushinteger( m_hVM, (int)value ); break;
 		case FIELD_BOOLEAN:		sq_pushbool( m_hVM, value.m_bool ); break;
 		case FIELD_CHARACTER:	{ char sz[2]; sz[0] = value.m_char; sz[1] = 0; sq_pushstring( m_hVM, sz, 1 ); break; }
 		case FIELD_HSCRIPT:		if ( value.m_hScript ) sq_pushobject( m_hVM, *((HSQOBJECT *)value.m_hScript) ); else sq_pushnull( m_hVM ); break;
@@ -2187,7 +2188,7 @@ private:
 		switch ( object._type )
 		{
 		case OT_NULL:		pReturn->m_type = FIELD_VOID; break;
-		case OT_INTEGER:	*pReturn = object._unVal.nInteger; break;
+		case OT_INTEGER:	*pReturn = (int)object._unVal.nInteger; break;
 		case OT_FLOAT:		*pReturn = object._unVal.fFloat; break;
 		case OT_BOOL:		*pReturn = (object._unVal.nInteger != 0); break;
 		case OT_STRING:		

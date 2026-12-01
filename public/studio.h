@@ -1402,6 +1402,15 @@ private:
 };
 
 // skin info
+struct StudioPtr32_t
+{
+	uint32 m_val;
+	inline operator void*() const { return (void *)(uintptr_t)m_val; }
+	inline StudioPtr32_t &operator=( void *p ) { m_val = (uint32)(uintptr_t)p; return *this; }
+	inline StudioPtr32_t &operator=( int p ) { m_val = (uint32)p; return *this; }
+	inline operator intp() const { return (intp)(uintptr_t)m_val; }
+};
+
 struct mstudiotexture_t
 {
 	DECLARE_BYTESWAP_DATADESC();
@@ -1410,8 +1419,8 @@ struct mstudiotexture_t
 	int						flags;
 	int						used;
     int						unused1;
-	mutable IMaterial		*material;  // fixme: this needs to go away . .isn't used by the engine, but is used by studiomdl
-	mutable void			*clientmaterial;	// gary, replace with client material pointer if used
+	mutable StudioPtr32_t	material;  // 32-bit disk slot
+	mutable StudioPtr32_t	clientmaterial;	// 32-bit disk slot
 	
 	int						unused[10];
 };
@@ -1491,6 +1500,7 @@ struct mstudioiface_t
 
 struct mstudiomodel_t;
 
+#pragma pack(push, 4)
 struct mstudio_modelvertexdata_t
 {
 	DECLARE_BYTESWAP_DATADESC();
@@ -1522,12 +1532,13 @@ struct mstudio_meshvertexdata_t
 	int					GetModelVertexIndex( int i ) const;
 	int					GetGlobalVertexIndex( int i ) const;
 
-	// indirection to this mesh's model's vertex data
-	const mstudio_modelvertexdata_t	*modelvertexdata;
+	// 32-bit disk placeholder for modelvertexdata so numLODVertexes stays at exact disk offset
+	int					unused_modelvertexdata_32;
 
 	// used for fixup calcs when culling top level lods
 	// expected number of mesh verts at desired lod
 	int					numLODVertexes[MAX_NUM_LODS];
+	const mstudio_modelvertexdata_t	*modelvertexdata;
 };
 
 struct mstudiomesh_t
@@ -1560,7 +1571,7 @@ struct mstudiomesh_t
 
 	mstudio_meshvertexdata_t vertexdata;
 
-	int					unused[8]; // remove as appropriate
+	int					unused[6]; // 2 slots used by 64-bit modelvertexdata
 
 	mstudiomesh_t(){}
 private:
@@ -1604,8 +1615,12 @@ struct mstudiomodel_t
 
 	mstudio_modelvertexdata_t vertexdata;
 
-	int					unused[8];		// remove as appropriate
+	int					unused[6];		// 2 slots used by 64-bit pVertexData/pTangentData
 };
+#pragma pack(pop)
+COMPILE_TIME_ASSERT( sizeof(mstudiotexture_t) == 64 );
+COMPILE_TIME_ASSERT( sizeof(mstudiomesh_t) == 116 );
+COMPILE_TIME_ASSERT( sizeof(mstudiomodel_t) == 148 );
 
 inline bool mstudio_modelvertexdata_t::HasTangentData( void ) const 
 {
@@ -2130,8 +2145,8 @@ struct vertexStreamFileHeader_t
 	DECLARE_BYTESWAP_DATADESC();
 	int		id;								// MODEL_STREAM_FILE_ID
 	int		version;						// MODEL_STREAM_FILE_VERSION
-	long	checksum;						// same as studiohdr_t, ensures sync
-	long	flags;							// flags
+	int32	checksum;						// same as studiohdr_t, ensures sync
+	int32	flags;							// flags
 	int		numVerts;						// number of vertices
 	int		uv2StreamStart;					// offset from base to uv2 stream
 	int		uv2ElementSize;					// size of each uv2 element
@@ -2169,7 +2184,7 @@ struct vertexFileHeader_t
 	DECLARE_BYTESWAP_DATADESC();
 	int		id;								// MODEL_VERTEX_FILE_ID
 	int		version;						// MODEL_VERTEX_FILE_VERSION
-	long	checksum;						// same as studiohdr_t, ensures sync
+	int32	checksum;						// same as studiohdr_t, ensures sync
 	int		numLODs;						// num of valid lods
 	int		numLODVertexes[MAX_NUM_LODS];	// num verts for desired root lod
 	int		numFixups;						// num of vertexFileFixup_t
@@ -2380,7 +2395,7 @@ struct studiohdr_t
 	int					id;
 	int					version;
 
-	long				checksum;		// this has to be the same in the phy and vtx files to load!
+	int32				checksum;		// this has to be the same in the phy and vtx files to load!
 	
 	inline const char *	pszName( void ) const { if (studiohdr2index && pStudioHdr2()->pszName()) return pStudioHdr2()->pszName(); else return name; }
 	char				name[64];
@@ -2616,7 +2631,7 @@ struct studiohdr_t
 	const studiohdr_t	*FindModel( void **cache, char const *modelname ) const;
 
 	// implementation specific back pointer to virtual data
-	mutable void		*virtualModel;
+	mutable StudioPtr32_t	virtualModel;
 	virtualmodel_t		*GetVirtualModel( void ) const;
 
 	// for demand loaded animation blocks
@@ -2625,7 +2640,7 @@ struct studiohdr_t
 	int					numanimblocks;
 	int					animblockindex;
 	inline mstudioanimblock_t *pAnimBlock( int i ) const { Assert( i > 0 && i < numanimblocks); return (mstudioanimblock_t *)(((byte *)this) + animblockindex) + i; };
-	mutable void		*animblockModel;
+	mutable StudioPtr32_t	animblockModel;
 	byte *				GetAnimBlock( int i, bool preloadIfMissing = true ) const;
 	bool				hasAnimBlockBeenPreloaded( int i ) const;
 
@@ -2634,8 +2649,8 @@ struct studiohdr_t
 
 	// used by tools only that don't cache, but persist mdl's peer data
 	// engine uses virtualModel to back link to cache pointers
-	void				*pVertexBase;
-	void				*pIndexBase;
+	StudioPtr32_t		pVertexBase;
+	StudioPtr32_t		pIndexBase;
 
 	// if STUDIOHDR_FLAGS_CONSTANT_DIRECTIONAL_LIGHT_DOT is set,
 	// this value is used to calculate directional components of lighting 

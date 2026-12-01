@@ -53,7 +53,7 @@ static ConVar mat_rendered_faces_count( "mat_rendered_faces_count", "0", FCVAR_C
 static ConVar mat_print_top_model_vert_counts( "mat_print_top_model_vert_counts", "0", 0, "Constantly print to screen the top N models as measured by total faces rendered this frame");
 
 bool ModelFaceCountHashCompareFunc( studiohwdata_t *const &a, studiohwdata_t *const &b ) { return a == b; }
-uint32 ModelFaceCountHashKeyFunc( studiohwdata_t *const &a ) { return HashIntConventional( (int32)a ); }
+uint32 ModelFaceCountHashKeyFunc( studiohwdata_t *const &a ) { return HashIntConventional( (int32)(intp)a ); }
 #endif // !_CERT
 
 //-----------------------------------------------------------------------------
@@ -1561,7 +1561,7 @@ int CStudioRender::CountDecalMeshesToDraw( int nCount, StudioArrayInstanceData_t
 		if ( handle == STUDIORENDER_DECAL_INVALID )
 			continue;
 
-		const DecalModelList_t& list = m_DecalList[(int)handle];
+		const DecalModelList_t& list = m_DecalList[(int)(intp)handle];
 		unsigned short mat = list.m_pLod[pCurInstance->m_nLOD].m_FirstMaterial;
 		for ( ; mat != m_DecalMaterial.InvalidIndex(); mat = m_DecalMaterial.Next(mat))
 		{
@@ -1607,7 +1607,7 @@ int CStudioRender::BuildSortedDecalRenderList( DecalRenderData_t *pDecalRenderDa
 		if ( handle == STUDIORENDER_DECAL_INVALID )
 			continue;
 
-		const DecalModelList_t& list = m_DecalList[(int)handle];
+		const DecalModelList_t& list = m_DecalList[(int)(intp)handle];
 		unsigned short mat = list.m_pLod[pCurInstance->m_nLOD].m_FirstMaterial;
 		for ( ; mat != m_DecalMaterial.InvalidIndex(); mat = m_DecalMaterial.Next(mat))
 		{
@@ -2343,7 +2343,7 @@ void CStudioRender::DrawModelArrayStaticProp( const DrawModelInfo_t& info,
 
 
 bool FacesRenderedInfoCompareFunc( IStudioRender::FacesRenderedInfo_t const &a, IStudioRender::FacesRenderedInfo_t const &b ) { return a.pStudioHdr == b.pStudioHdr; }
-uint32 FacesRenderedInfoKeyFunc( IStudioRender::FacesRenderedInfo_t const &a ) { return HashIntConventional( (int32)a.pStudioHdr ); }
+uint32 FacesRenderedInfoKeyFunc( IStudioRender::FacesRenderedInfo_t const &a ) { return HashIntConventional( (int32)(intp)a.pStudioHdr ); }
 
 int FacesRenderedInfoSort( const void *a, const void *b )
 {

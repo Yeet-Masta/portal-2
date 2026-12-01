@@ -182,7 +182,7 @@ private:
 	CUtlLinkedList<CFrameSnapshot*, unsigned short>		m_FrameSnapshots;
 
 	CClassMemoryPool< PackedEntity >					m_PackedEntitiesPool;
-	CUtlFixedLinkedList<PackedEntity *>					m_PackedEntities; 
+	CUtlLinkedList<PackedEntity *, int>					m_PackedEntities; 
 
 	int								m_nPackedEntityCacheCounter;  // increase with every cache access
 	CUtlVector<UnpackedDataCache_t>	m_PackedEntityCache;	// cache for uncompressed packed entities

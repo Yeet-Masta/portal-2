@@ -44,7 +44,7 @@ CFontManager::CFontManager()
 	m_FontAmalgams.AddToTail();
 	m_Win32Fonts.EnsureCapacity( MAX_INITIAL_FONTS );
 
-#ifdef LINUX
+#if defined(LINUX) || (defined(OSX) && defined(PLATFORM_64BITS))
         FT_Error error = FT_Init_FreeType( &library ); 
         if ( error )
                 Error( "Unable to initalize freetype library, is it installed?" );
@@ -83,7 +83,7 @@ const char *CFontManager::GetLanguage()
 CFontManager::~CFontManager()
 {
 	ClearAllFonts();
-#ifdef LINUX
+#if defined(LINUX) || (defined(OSX) && defined(PLATFORM_64BITS))
         FT_Done_FreeType( library );
 #endif
 }
@@ -333,7 +333,7 @@ font_t *CFontManager::CreateOrFindWin32Font(const char *windowsFontName, int tal
 
 		i = m_Win32Fonts.AddToTail();
 
-#ifdef LINUX
+#if defined(LINUX) || (defined(OSX) && defined(PLATFORM_64BITS))
 		m_Win32Fonts[i] = NULL;
 		int memSize = 0;
 		void *pchFontData = m_pFontDataHelper( windowsFontName, memSize, NULL );

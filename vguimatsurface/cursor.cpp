@@ -238,7 +238,7 @@ void CursorSelect( InputContextHandle_t hContext, HCursor hCursor )
 
 	g_pInputSystem->SetMouseCursorVisible( s_bCursorVisible );
 
-#elif defined( PLATFORM_OSX )
+#elif defined( PLATFORM_OSX ) && !defined( USE_SDL )
 	
 	s_hCursor = hCursor;
     s_bCursorVisible = true;

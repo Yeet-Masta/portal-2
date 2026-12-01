@@ -598,14 +598,14 @@ void ThreadSetAffinity( ThreadHandle_t hThread, int nAffinityMask )
 //-----------------------------------------------------------------------------
 
 #ifndef _X360
-uint InitMainThread()
+ThreadId_t InitMainThread()
 {
 	ThreadSetDebugName( "MainThrd" );
 
 	return ThreadGetCurrentId();
 }
 
-unsigned long g_ThreadMainThreadID = InitMainThread();
+ThreadId_t g_ThreadMainThreadID = InitMainThread();
 
 bool ThreadInMainThread()
 {

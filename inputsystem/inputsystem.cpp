@@ -236,7 +236,7 @@ bool CInputSystem::Connect( CreateInterfaceFn factory )
 	if ( !BaseClass::Connect( factory ) )
 		return false;
 
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 	m_pLauncherMgr = (ILauncherMgr *)factory(  COCOAMGR_INTERFACE_VERSION, NULL );
 #endif
 #ifdef USE_SDL
@@ -755,7 +755,7 @@ bool MapCocoaVirtualKeyToButtonCode( int nCocoaVirtualKeyCode, ButtonCode_t *pOu
 	{
 		int modified = nCocoaVirtualKeyCode & 255;
 	
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 		if ( modified > 127)
 			return false;
 #else

@@ -650,6 +650,11 @@ void CMatSystemTexture::SetMaterial( IMaterial *pMaterial )
 {
 	if ( !g_pMaterialSystem )
 		return;
+
+	if ( pMaterial )
+	{
+		pMaterial->IncrementReferenceCount();
+	}
 	
 	// Decrement references to old texture
 	CleanUpMaterial();
@@ -663,9 +668,6 @@ void CMatSystemTexture::SetMaterial( IMaterial *pMaterial )
 		m_s1 = m_t1 = 1.0f;
 		return;
 	}
-
-	// Increment its reference count
-	m_pMaterial->IncrementReferenceCount();
 
 	// Compute texture size
 	m_iWide = m_pMaterial->GetMappingWidth();

@@ -1,3 +1,4 @@
+#include "steam/steam_api.h"
 //========= Copyright © 1996-2008, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 

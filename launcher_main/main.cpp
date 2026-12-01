@@ -693,9 +693,39 @@ int main( int argc, char *argv[] )
 
 
 #elif defined (POSIX)
+#include <execinfo.h>
+#include <signal.h>
+#include <unistd.h>
+
+#include <sys/ucontext.h>
+static void CrashHandler( int sig, siginfo_t *si, void *uctx )
+{
+	void *frames[64];
+	int n = backtrace( frames, 64 );
+	ucontext_t *uc = (ucontext_t *)uctx;
+	uintptr_t pc = uc ? (uintptr_t)uc->uc_mcontext->__ss.__pc : 0;
+	uintptr_t lr = uc ? (uintptr_t)uc->uc_mcontext->__ss.__lr : 0;
+	Dl_info dli = {};
+	dladdr( (void *)pc, &dli );
+	fprintf( stderr, "\n=== CRASH SIGNAL %d addr=%p pc=%p (%s + %td) lr=%p ===\n",
+		sig, si ? si->si_addr : NULL, (void *)pc,
+		dli.dli_sname ? dli.dli_sname : "?",
+		dli.dli_saddr ? (ptrdiff_t)(pc - (uintptr_t)dli.dli_saddr) : 0,
+		(void *)lr );
+	fflush( stderr );
+	backtrace_symbols_fd( frames, n, STDERR_FILENO );
+	_exit( 128 + sig );
+}
 
 int main( int argc, char *argv[] )
 {
+	struct sigaction sa = {};
+	sa.sa_sigaction = CrashHandler;
+	sa.sa_flags = SA_SIGINFO;
+	sigaction( SIGSEGV, &sa, NULL );
+	sigaction( SIGBUS, &sa, NULL );
+	sigaction( SIGABRT, &sa, NULL );
+	sigaction( SIGTRAP, &sa, NULL );
 #ifdef LINUX
 	void *launcher = dlopen( "bin/launcher.so", RTLD_NOW );
 #elif OSX

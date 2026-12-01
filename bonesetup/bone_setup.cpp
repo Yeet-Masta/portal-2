@@ -674,7 +674,7 @@ void CBoneSetup::AccumulatePose(
 
 	VPROF( "AccumulatePose" );
 	// Check alignment.
-	if ( cl_use_simd_bones.GetBool() && (!  (reinterpret_cast<unsigned int>(q) & 0x0F) == 0 ) )
+	if ( cl_use_simd_bones.GetBool() && (!  (reinterpret_cast<uintptr_t>(q) & 0x0F) == 0 ) )
 	{
 		DebuggerBreakIfDebugging();
 		AssertMsg(false,

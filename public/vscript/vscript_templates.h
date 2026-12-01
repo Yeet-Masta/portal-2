@@ -76,9 +76,9 @@ template <typename FUNCPTR_TYPE>
 inline ScriptFunctionBindingStorageType_t ScriptConvertFreeFuncPtrToVoid( FUNCPTR_TYPE pFunc )
 {
 #if defined(_PS3) || defined(POSIX)
-	COMPILE_TIME_ASSERT( sizeof( FUNCPTR_TYPE ) == 4 + 4 || sizeof( FUNCPTR_TYPE ) == 4 );
+	COMPILE_TIME_ASSERT( sizeof( FUNCPTR_TYPE ) == 2 * sizeof(void*) || sizeof( FUNCPTR_TYPE ) == sizeof(void*) );
 	
-	if ( sizeof( FUNCPTR_TYPE ) == 4 )
+	if ( sizeof( FUNCPTR_TYPE ) == sizeof(void*) )
 	{
 		union FuncPtrConvertMI
 		{
@@ -98,7 +98,7 @@ inline ScriptFunctionBindingStorageType_t ScriptConvertFreeFuncPtrToVoid( FUNCPT
 			struct
 			{
 				ScriptFunctionBindingStorageType_t stype;
-				int32 iToc;
+				intp iToc;
 			} fn8;
 		};
 
@@ -107,6 +107,15 @@ inline ScriptFunctionBindingStorageType_t ScriptConvertFreeFuncPtrToVoid( FUNCPT
 		convert.pFunc = pFunc;
 		if ( !convert.fn8.iToc )
 			return convert.fn8.stype;
+#if defined( __aarch64__ ) || defined( __arm64__ )
+		// On ARM64 Itanium C++ ABI, bit 0 of adj (iToc) indicates a virtual member function,
+		// and ptr (stype) is the vtable byte offset (small, 8-byte aligned, bit 0 == 0).
+		if ( convert.fn8.iToc & 1 )
+		{
+			uintptr_t encoded = ( (uintptr_t)(uint32)convert.fn8.iToc << 32 ) | ( (uintptr_t)(uint32)(uintptr_t)convert.fn8.stype ) | 1ULL;
+			return (ScriptFunctionBindingStorageType_t)encoded;
+		}
+#endif
 		
 		Assert( 0 );
 		DebuggerBreak();
@@ -121,9 +130,9 @@ template <typename FUNCPTR_TYPE>
 inline FUNCPTR_TYPE ScriptConvertFreeFuncPtrFromVoid( ScriptFunctionBindingStorageType_t p )
 {
 #if defined(_PS3) || defined(POSIX)
-	COMPILE_TIME_ASSERT( sizeof( FUNCPTR_TYPE ) == 4 + 4 || sizeof( FUNCPTR_TYPE ) == 4 );
+	COMPILE_TIME_ASSERT( sizeof( FUNCPTR_TYPE ) == 2 * sizeof(void*) || sizeof( FUNCPTR_TYPE ) == sizeof(void*) );
 
-	if ( sizeof( FUNCPTR_TYPE ) == 4 )
+	if ( sizeof( FUNCPTR_TYPE ) == sizeof(void*) )
 	{
 		union FuncPtrConvertMI
 		{
@@ -144,12 +153,20 @@ inline FUNCPTR_TYPE ScriptConvertFreeFuncPtrFromVoid( ScriptFunctionBindingStora
 			struct
 			{
 				ScriptFunctionBindingStorageType_t stype;
-				int32 iToc;
+				intp iToc;
 			} fn8;
 		};
 
 		FuncPtrConvertMI convert;
 		convert.pFunc = 0;
+#if defined( __aarch64__ ) || defined( __arm64__ )
+		if ( (uintptr_t)p & 1ULL )
+		{
+			convert.fn8.stype = (ScriptFunctionBindingStorageType_t)( (uintptr_t)p & 0xFFFFFFFEULL );
+			convert.fn8.iToc = (intp)( (uintptr_t)p >> 32 );
+			return convert.pFunc;
+		}
+#endif
 		convert.fn8.stype = p;
 		convert.fn8.iToc = 0;
 		return convert.pFunc;

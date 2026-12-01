@@ -80,16 +80,16 @@ inline bool DecalSortTreeSortLessFunc( const DecalMaterialSortData_t &decal1, co
 {
 	if ( ( decal1.m_iLightmapPage == -1 ) || ( decal2.m_iLightmapPage == -1 ) )
 	{
-		return ( ( int )decal1.m_pMaterial < ( int )decal2.m_pMaterial );
+		return ( ( intp )decal1.m_pMaterial < ( intp )decal2.m_pMaterial );
 	}
 
-	if ( ( int )decal1.m_pMaterial == ( int )decal2.m_pMaterial )
+	if ( ( intp )decal1.m_pMaterial == ( intp )decal2.m_pMaterial )
 	{
 		return ( decal1.m_iLightmapPage < decal2.m_iLightmapPage );
 	}
 	else
 	{
-		return ( ( int )decal1.m_pMaterial < ( int )decal2.m_pMaterial );
+		return ( ( intp )decal1.m_pMaterial < ( intp )decal2.m_pMaterial );
 	}
 }
 
@@ -131,13 +131,13 @@ struct DecalSortTrees_t
 extern CUtlVector<DecalSortVertexFormat_t>	g_aDecalFormats;
 
 // Surface decals.
-extern CUtlFixedLinkedList<decal_t*>		g_aDecalSortPool;
+extern CUtlLinkedList<decal_t*, int>		g_aDecalSortPool;
 extern CUtlVector<DecalSortTrees_t>			g_aDecalSortTrees;
 extern int									g_nDecalSortCheckCount;
 extern int									g_nBrushModelDecalSortCheckCount;
 
 // Displacement decals.
-extern CUtlFixedLinkedList<decal_t*>		g_aDispDecalSortPool;
+extern CUtlLinkedList<decal_t*, int>		g_aDispDecalSortPool;
 extern CUtlVector<DecalSortTrees_t>			g_aDispDecalSortTrees;
 extern int									g_nDispDecalSortCheckCount;
 

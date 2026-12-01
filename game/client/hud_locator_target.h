@@ -1,3 +1,4 @@
+#include "steam/isteamcontroller.h"
 //====== Copyright © 1996-2008, Valve Corporation, All rights reserved. =======
 //
 // Purpose: Add entities to this system, and the Locator will maintain an arrow

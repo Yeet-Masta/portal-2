@@ -7,9 +7,13 @@
 #ifdef GNUC
 inline int GetHardwareClockFast( void )
 {
+#if defined( __aarch64__ ) || defined( __arm64__ )
+	return ( int ) Plat_Rdtsc();
+#else
 	unsigned long long int nRet;
 	__asm__ volatile (".byte 0x0f, 0x31" : "=A" (nRet)); // rdtsc
 	return ( int ) nRet;
+#endif
 }
 
 #else

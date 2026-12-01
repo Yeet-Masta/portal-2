@@ -598,7 +598,9 @@ void CLocatorTarget::SetBinding( const char *pszBinding )
 	int nSteamControllerCount = 0;
 	if ( nBindingLookupFlags == BINDINGLOOKUP_STEAMCONTROLLER_ONLY )
 	{
-		nSteamControllerCount = steamapicontext->SteamController()->GetConnectedControllers( nSteamControllerHandles );
+		#ifndef NO_STEAM
+		nSteamControllerCount = ( (ISteamController*)NULL )->GetConnectedControllers( nSteamControllerHandles );
+#endif
 	}
 
 // 	Msg("    m_bWasControllerLast     : %s\n", m_bWasControllerLast ? "TRUE" : "FALSE" );
@@ -619,22 +621,22 @@ void CLocatorTarget::SetBinding( const char *pszBinding )
 			}
 
 			// Get the handle for the game action matching the command.
-			ControllerDigitalActionHandle_t hDigitalAction = steamapicontext->SteamController()->GetDigitalActionHandle( pszSearchToken );
+			ControllerDigitalActionHandle_t hDigitalAction = ( (ISteamController*)NULL )->GetDigitalActionHandle( pszSearchToken );
 			if ( hDigitalAction )
 			{
 				EControllerActionOrigin eOrigins[STEAM_CONTROLLER_MAX_ORIGINS];
 				memset( eOrigins, k_EControllerActionOrigin_None, sizeof( eOrigins ) );
-				int nNumOrigins = steamapicontext->SteamController()->GetDigitalActionOrigins( nController, g_pInputSystem->GetActionSetHandle( GAME_ACTION_SET_FPSCONTROLS ), hDigitalAction, eOrigins );
+				int nNumOrigins = ( (ISteamController*)NULL )->GetDigitalActionOrigins( nController, g_pInputSystem->GetActionSetHandle( GAME_ACTION_SET_FPSCONTROLS ), hDigitalAction, eOrigins );
 				SetSteamControllerBindingToOrigin( eOrigins, nOriginalToken, pszSearchToken );
 			}
 			else
 			{
-				ControllerAnalogActionHandle_t hAnalogAction = steamapicontext->SteamController()->GetAnalogActionHandle( pszSearchToken );
+				ControllerAnalogActionHandle_t hAnalogAction = ( (ISteamController*)NULL )->GetAnalogActionHandle( pszSearchToken );
 				if ( hAnalogAction )
 				{
 					EControllerActionOrigin eOrigins[STEAM_CONTROLLER_MAX_ORIGINS];
 					memset( eOrigins, k_EControllerActionOrigin_None, sizeof( eOrigins ) );
-					steamapicontext->SteamController()->GetAnalogActionOrigins( nController, g_pInputSystem->GetActionSetHandle( GAME_ACTION_SET_FPSCONTROLS ), hAnalogAction, eOrigins );
+					( (ISteamController*)NULL )->GetAnalogActionOrigins( nController, g_pInputSystem->GetActionSetHandle( GAME_ACTION_SET_FPSCONTROLS ), hAnalogAction, eOrigins );
 					SetSteamControllerBindingToOrigin( eOrigins, nOriginalToken, pszSearchToken );
 				}
 			}

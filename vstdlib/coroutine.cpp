@@ -80,6 +80,8 @@ extern "C" byte *GetStackPtr64();
 #else
 #ifdef WIN32
 #define GetStackPtr( pStackPtr )	byte *pStackPtr;	__asm mov pStackPtr, esp	
+#elif defined(__aarch64__) || defined(__arm64__)
+#define GetStackPtr( pStackPtr )	byte *pStackPtr; __asm__ __volatile__( "mov %0, sp" : "=r" (pStackPtr) )
 #elif GNUC
 #define GetStackPtr( pStackPtr )	register byte *pStackPtr __asm__( "esp" )
 #else

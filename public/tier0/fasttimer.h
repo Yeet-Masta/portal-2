@@ -325,6 +325,8 @@ inline void CCycleCount::Sample()
 	// only need lower 32 bits, avoids doc'd read bug and 32 bit rollover is in 85 seconds
 	m_Int64 = (uint64)__mftb();
 	// scale back up, needs to be viewed as 1 cycle/clock
+#elif defined( __aarch64__ ) || defined( __arm64__ )
+	m_Int64 = Plat_Rdtsc();
 #elif defined( __GNUC__ )
 	union 
 	{

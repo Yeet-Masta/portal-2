@@ -1472,7 +1472,7 @@ public:
 	bool Less( const int &src1, const int &src2, void *pCtx )
 	{
 		msurfacelighting_t *pLighting = (msurfacelighting_t *)pCtx;
-		return ( ( (unsigned int)pLighting[src1].m_pSamples ) < ( ( unsigned int )pLighting[src2].m_pSamples ) );
+		return ( ( (uintptr_t)pLighting[src1].m_pSamples ) < ( ( uintptr_t )pLighting[src2].m_pSamples ) );
 	}
 };
 
@@ -1514,7 +1514,7 @@ void DiscardStaticLightmapData()
 	for ( int i = 1; i < numSurfaces; i++ )
 	{
 		ColorRGBExp32 *pCurrent = pLighting[surfaceSort[i]].m_pSamples;
-		if ( pCurrent && pLast && (unsigned int)pCurrent == (unsigned int)pLast )
+		if ( pCurrent && pLast && (uintptr_t)pCurrent == (uintptr_t)pLast )
 		{
 			// the lighting data pointers cannot be pointing to the same valid location
 			// abandon compaction, memory corruption would occur
@@ -1522,7 +1522,7 @@ void DiscardStaticLightmapData()
 			Assert( 0 );
 			return;
 		}
-		else if ( (unsigned int)pCurrent < (unsigned int)pLast )
+		else if ( (uintptr_t)pCurrent < (uintptr_t)pLast )
 		{
 			// the lighting data pointers must be in ascending order
 			// abandon compaction, memory corruption would occur
@@ -1590,7 +1590,7 @@ void DiscardStaticLightmapData()
 		pTarget += nSurfaceLightSize;
 	}
 	
-	unsigned int nDynamicSize = (unsigned int)pTarget - (unsigned int)pBrushData->lightdata;
+	unsigned int nDynamicSize = (uintptr_t)pTarget - (uintptr_t)pBrushData->lightdata;
 
 	// shrink the original allocation in place
 	pBrushData->m_pLightingDataStack->FreeToAllocPoint( nDynamicSize );

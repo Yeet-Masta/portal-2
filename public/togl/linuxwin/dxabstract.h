@@ -351,6 +351,14 @@ struct RenderTargetState_t
 
 	static inline bool LessFunc( const RenderTargetState_t &lhs, const RenderTargetState_t &rhs ) 
 	{
+#ifdef PLATFORM_64BITS
+		for ( int i = 0; i < 4; ++i )
+		{
+			if ( lhs.m_pRenderTargets[i] != rhs.m_pRenderTargets[i] )
+				return lhs.m_pRenderTargets[i] < rhs.m_pRenderTargets[i];
+		}
+		return lhs.m_pDepthStencil < rhs.m_pDepthStencil;
+#else
 		COMPILE_TIME_ASSERT( sizeof( lhs.m_pRenderTargets[0] ) == sizeof( uint32 ) );
 		uint64 lhs0 = reinterpret_cast<const uint64 *>(lhs.m_pRenderTargets)[0];
 		uint64 rhs0 = reinterpret_cast<const uint64 *>(rhs.m_pRenderTargets)[0];
@@ -368,6 +376,7 @@ struct RenderTargetState_t
 			}
 		}
 		return false;
+#endif
 	}
 
 	inline bool operator < ( const RenderTargetState_t &rhs ) const

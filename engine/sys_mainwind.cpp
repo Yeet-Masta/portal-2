@@ -1375,10 +1375,10 @@ void CGame::SetGameWindow( void *hWnd )
 	m_bExternallySuppliedWindow = true;
 #if defined( WIN32 ) && !defined( USE_SDL )
 	SetMainWindow( (HWND)hWnd );
-#elif defined( OSX )
+#elif defined( OSX ) && !defined( USE_SDL )
 	SetUserFocusWindow( (WindowRef)hWnd );
 #elif defined( _PS3 )
-#elif defined( LINUX )
+#elif defined( LINUX ) || defined( USE_SDL )
 	SDL_RaiseWindow( (SDL_Window *)hWnd );
 #elif defined( _WIN32 )
 	SDL_RaiseWindow( (SDL_Window *)hWnd );
@@ -2135,8 +2135,9 @@ void CGame::PlayVideoAndWait( const char *filename, bool bNeedHealthWarning )
 	BIKHandle_t	VideoHandle;
 	BIKHandle_t InvalidVideoHandle = BIKHANDLE_INVALID;
 #else
-  #error "Need to have support for video playback enabled via source_video_base.vpc"
+	return;
 #endif
+#if defined(QUICKTIME_VIDEO) || defined(BINK_VIDEO)
 	
 	if ( !pVideoPlayer )
 		return;
@@ -2337,6 +2338,7 @@ void CGame::PlayVideoAndWait( const char *filename, bool bNeedHealthWarning )
 
 	// Clean up VGUI work
 	delete pSubtitlePanel;
+#endif
 #endif
 }
 

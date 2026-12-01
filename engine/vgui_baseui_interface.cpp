@@ -1963,7 +1963,7 @@ bool CEngineVGui::Key_Event( const InputEvent_t &event )
 				}
 			}
 			else
-#if defined( PORTAL2_PUZZLEMAKER )
+#if defined( PORTAL2_PUZZLEMAKER ) && 0 // client.dylib built with -UPORTAL2_PUZZLEMAKER
 			if ( !g_ClientDLL->IsPuzzleMakerBlockingInGameMenu() )
 #endif // PORTAL2_PUZZLEMAKER
 			{

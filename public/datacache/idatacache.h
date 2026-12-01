@@ -34,7 +34,11 @@ class IDataCache;
 //---------------------------------------------------------
 // Unique (per section) identifier for a cache item defined by client
 //---------------------------------------------------------
+#ifdef PLATFORM_64BITS
+typedef uintp DataCacheClientID_t;
+#else
 typedef uint32 DataCacheClientID_t;
+#endif
 
 
 //---------------------------------------------------------

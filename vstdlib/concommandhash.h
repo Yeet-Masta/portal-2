@@ -1,4 +1,4 @@
-//===== Copyright © 1996-2005, Valve Corporation, All rights reserved. ======//
+//===== Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: Special case hash table for console commands
 //
@@ -26,7 +26,7 @@
 class CConCommandHash
 {
 public:
-	typedef int CCommandHashHandle_t;
+	typedef intp CCommandHashHandle_t;
 	typedef unsigned int HashKey_t;
 
 	// Constructor/Deconstructor.

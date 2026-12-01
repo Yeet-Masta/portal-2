@@ -165,7 +165,7 @@ void CResourceAccessControl::DestroyAllResourceLists( )
 
 void CResourceAccessControl::AddResource( ResourceList_t hResourceList, ResourceTypeOld_t nType, const char *pResourceName )
 {
-	int nIndex = (int)hResourceList;
+	int nIndex = (int)(intp)hResourceList;
 	int nSubIndex = m_ResourceLists[nIndex].m_Resources[nType].AddToTail();
 
 	char pBuf[MAX_PATH];
@@ -185,7 +185,7 @@ void CResourceAccessControl::LimitAccess( ResourceList_t hResourceList )
 		return;
 	}
 
-	m_pLimitAccess[nIndex] = (int)hResourceList;
+	m_pLimitAccess[nIndex] = (int)(intp)hResourceList;
 }
 
 bool CResourceAccessControl::IsAccessAllowed( ResourceTypeOld_t nType, const char *pResourceName )

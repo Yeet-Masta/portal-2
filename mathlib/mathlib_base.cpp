@@ -4824,3 +4824,7 @@ float RandomVectorInUnitCircle( Vector2D *pVector )
 	pVector->y = flRadius * flSinTheta;
 	return flRadius;
 }
+
+#if defined(__aarch64__) || defined(__arm64__)
+float FastCos( float x ) { return cosf( x ); }
+#endif

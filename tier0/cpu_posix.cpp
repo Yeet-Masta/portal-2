@@ -13,8 +13,12 @@
 #include <tier0/platform.h>
 #include <errno.h>
 
+#if defined( __aarch64__ ) || defined( __arm64__ )
+#define rdtsc(x) (x) = Plat_Rdtsc()
+#else
 #define rdtsc(x) \
 	__asm__ __volatile__ ("rdtsc" : "=A" (x))
+#endif
 
 class TimeVal
 {
@@ -85,6 +89,11 @@ uint64 GetCPUFreqFromPROC()
 
 uint64 CalculateCPUFreq()
 {
+#if defined( __aarch64__ ) || defined( __arm64__ )
+	uint64 freq = 0;
+	__asm__ __volatile__ ( "mrs %0, cntfrq_el0" : "=r" (freq) );
+	return freq ? freq : 24000000ULL;
+#endif
 #ifdef LINUX
 	char const *pFreq = getenv("CPU_MHZ");
 	if ( pFreq )

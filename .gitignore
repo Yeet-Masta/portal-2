@@ -1,0 +1,5 @@
+build_macos/
+__pycache__/
+*.pyc
+.DS_Store
+thirdparty/vphysics-jolt/

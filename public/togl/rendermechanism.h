@@ -10,7 +10,7 @@
 #include "tier0/basetypes.h"
 #include "tier0/platform.h"
 
-#if defined(LINUX) || defined(_WIN32)
+#if defined(LINUX) || defined(_WIN32) || defined(USE_SDL)
 
 #include "togl/linuxwin/glmdebug.h"
 #include "togl/linuxwin/glbase.h"

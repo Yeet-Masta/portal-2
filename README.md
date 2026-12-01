@@ -1,37 +1,52 @@
+# Portal 2 — Native Apple Silicon (ARM64) macOS Slopport
 
-<img width="791" height="253" alt="splash" src="https://github.com/user-attachments/assets/33e4060b-9795-43ff-a31e-c2834a750371" />
-  
-# Portal 2 Source
+> [!CAUTION]
+> **AI SLOP WARNING**
+> This port was vibe-coded / agent-ported at breakneck speed from the leaked 32-bit Portal 2 source tree to **native 64-bit ARM64 macOS (Apple Silicon)** with zero regard for upstream cleanliness. Expect cursed 64-bit casts, duct-taped stubs, `#if 0` crimes, and "it compiles and runs so ship it" energy. Do **not** use this as a reference for clean C++ engineering.
 
+## What Actually Works
 
-An archival mirror of the leaked Portal 2 / Source engine development tree. This archive contains 16,768 files, approximately 2.43 GB uncompressed.
+Surprisingly, a lot of the game is genuinely playable natively on Apple Silicon (no Rosetta, no Wine, no Crossover):
 
-## What's in here
+- **Native ARM64 macOS binaries** (`portal2_osx`, `engine.dylib`, `client.dylib`, `server.dylib`, `materialsystem.dylib`, `stdshader_dx9.dylib`, `scenefilecache.dylib`, etc.) built via [build_macos.py](build_macos.py).
+- **Real 64-bit Physics via [VPhysics-Jolt](https://github.com/misyltoad/VPhysics-Jolt) (`JoltPhysics`)** replacing the missing 32-bit Havok `vphysics`:
+  - Cubes, gravity, picking up/dropping cubes (`E`), on-demand cube droppers
+  - Floor buttons, pedestal buttons, triggers, elevators & level transitions
+  - Walking/shooting through portals
+- **Choreographed scenes (`scenes.image`)** fixed for 64-bit (`CRC32_t` stride bug), so dialogue, subtitles, and scripted sequences (Wheatley, GLaDOS wakeup, etc.) actually play.
+- **Native 2560x1600 Retina fullscreen** support + FPS counter (`cl_showfps 2`).
 
-- Portal and Portal 2 client, server, and shared gameplay code under `game/`.
-- Source engine components, including rendering, networking, audio, particles, and scripting.
-- Hammer editor source, Valve Project Creator (VPC) scripts, development tools, and precompiled libraries.
-- Code directories for some other projects, including `ep3`, `sob`, `cstrike2`, `dota`, `infested`, and `swarm`.
+## Known Limitations / Quirks
 
-The presence of another project's directory does not establish that its complete source is included. This snapshot has not been built or verified as complete by this repository's maintainer.
+- **No audio yet** (`-nosound` by default; Miles `vaudio_miles` is 32-bit proprietary and not ported).
+- **No Bink video** (`g_pBIK` is `NULL`-guarded; elevator/background `.bik` screens don't play video).
+- **No Steam / Co-op / Puzzle Maker** (`-UPORTAL2_PUZZLEMAKER`, `NO_STEAM`).
+- **Must pass `-glmdisablemtgl`** on Apple Silicon macOS to avoid random `GLEngine` MTGL startup heap-corruption crashes (already handled in the launch scripts).
 
-## Where this came from
+## Building
 
-I found the link floating around on a [Reddit post by u/D4rkNFS on r/Portal](https://www.reddit.com/r/Portal/comments/1y95i9j/portal_2_source_code_leak/) and the comments claim that someone joined a Discord server and shared a GoFile link to an archive named `portal2_src`. Gabe Follower, a well known fella posted [about the leak to Twitter](https://x.com/gabefollower/status/2127367988990919013) including screenshots which adds to the credibility of the claim. I have personally verified that the details of the screenshots (file sizes and contents) match this repo 1 to 1.
+Requires Xcode Command Line Tools + Homebrew (`sdl2`, `freetype`, `fontconfig`, `jpeg-turbo`, `libpng`), a local copy of Portal 2's retail game assets (`portal2/`), and `VPhysics-Jolt` cloned into `thirdparty/vphysics-jolt`.
 
-While we may likely not know 100% that this is 100% legit, the evidence is strong enough to warrant archiving it here for posterity.
+```bash
+# Build all targets (default: -O1 -g for fast incremental builds)
+python3 build_macos.py all
 
-## Grab a copy yourself
+# Build specific targets
+python3 build_macos.py server client engine vphysics
 
-One of the libraries is stored with [Git LFS](https://git-lfs.com/) due to its large size. With Git LFS installed:
-
-```sh
-git lfs install
-git clone https://github.com/3kh0/portal-2.git
+# Clean/force rebuild everything
+python3 build_macos.py -f all
 ```
 
-You can also use the [GitHub download ZIP](https://github.com/3kh0/portal-2/archive/refs/heads/main.zip) function to grab a copy.
+## Running
 
-## Legal
+```bash
+# Interactive level selector (with human-readable chapter/chamber names + windowed/full-res choice)
+./start-test.sh
 
-Original code and assets belong to Valve and their respective authors. This is an unofficial archive for educational purposes only. Any existing copyright and license notices are included.
+# Launch a specific map directly
+./start-test.sh sp_a1_wakeup
+
+# Launch full-res 2560x1600 fullscreen with uncapped FPS counter
+./start-fullres.sh sp_a1_intro5
+```

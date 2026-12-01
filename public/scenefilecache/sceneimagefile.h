@@ -1,4 +1,4 @@
-//========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
+//========= Copyright Â© 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: A Scene Image file aggregates all the compiled binary VCD files into
 // a single file.
@@ -38,7 +38,7 @@ struct SceneImageSummary_t
 // stored sorted by crc filename for binary search
 struct SceneImageEntry_t
 {
-	CRC32_t	crcFilename;			// expected to be normalized as scenes\???.vcd
+	uint32	crcFilename;			// expected to be normalized as scenes\???.vcd (must be 32-bit on 64-bit!)
 	int		nDataOffset;			// offset to dword aligned data from start
 	int		nDataLength;
 	int		nSceneSummaryOffset;	// offset to summary

@@ -746,8 +746,8 @@ private:
 	void					SaveShaderCache( char *cacheName );	// query GLM pair cache for all active shader pairs and write them to disk in named file
 	bool					LoadShaderCache( char *cacheName );	// read named file, establish compiled shader sets for each vertex+static and pixel+static, then link pairs as listed in table
 
-	CUtlFixedLinkedList< ShaderLookup_t > m_VertexShaderDict;
-	CUtlFixedLinkedList< ShaderLookup_t > m_PixelShaderDict;
+	CUtlLinkedList< ShaderLookup_t, int > m_VertexShaderDict;
+	CUtlLinkedList< ShaderLookup_t, int > m_PixelShaderDict;
 
 	CUtlSymbolTable m_ShaderSymbolTable;
 
@@ -767,7 +767,7 @@ private:
 	CUtlFixedLinkedList< IDirect3DVertexShader9* > m_RawVertexShaderDict;
 	CUtlFixedLinkedList< IDirect3DPixelShader9* > m_RawPixelShaderDict;
 
-	CUtlFixedLinkedList< ShaderFileCache_t > m_ShaderFileCache;
+	CUtlLinkedList< ShaderFileCache_t, int > m_ShaderFileCache;
 
 	// false, creates during init.
 	// true, creates on access, helps reduce d3d memory for tools, but causes i/o hitches.
@@ -3302,6 +3302,12 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
 	else
 	{
 		int nStaticComboIdx = pFileCache->FindCombo( lookup.m_nStaticIndex / pFileCache->m_Header.m_nDynamicCombos );
+		if ( nStaticComboIdx == -1 && pFileCache->m_StaticComboRecords.Count() > 1 )
+		{
+			Warning( "Shader '%s' - combo %d not found in VCS, falling back to combo 0\n",
+				m_ShaderSymbolTable.String( pFileCache->m_Filename ), lookup.m_nStaticIndex );
+			nStaticComboIdx = 0;
+		}
 		if ( nStaticComboIdx == -1 )
 		{
 			g_pFullFileSystem->Close( hFile );

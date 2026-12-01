@@ -635,7 +635,7 @@ void GLMContext::DumpCaps( void )
 	#define	dumpfield_hex( fff )	printf( "\n  %-30s : 0x%08x", #fff, (int) m_caps.fff )
 	#define	dumpfield_str( fff )	printf( "\n  %-30s : %s", #fff, m_caps.fff )
 
-	printf("\n-------------------------------- context caps for context %08x", (uint)this);
+	printf("\n-------------------------------- context caps for context %08x", (uint)(uintptr_t)this);
 
 	dumpfield( m_fullscreen );
 	dumpfield( m_accelerated );
@@ -1687,7 +1687,7 @@ void GLMContext::PreloadTex( CGLMTex *tex, bool force )
 	if (!preloadPair)
 		return;
 
-	gGL->glUseProgram( (GLuint)preloadPair->m_program );
+	gGL->glUseProgram( (GLuint)(uintptr_t)preloadPair->m_program );
 					
 	m_pBoundPair = preloadPair;
 	m_bDirtyPrograms = true;
@@ -4783,7 +4783,7 @@ void GLMContext::DrawRangeElementsNonInline( GLenum mode, GLuint start, GLuint e
 	if ( pIndexBuf->m_bPseudo )
 	{
 		// you have to pass actual address, not offset
-		indicesActual = (void*)( (int)indicesActual + (int)pIndexBuf->m_pPseudoBuf );
+		indicesActual = (void*)( (intp)indicesActual + (intp)pIndexBuf->m_pPseudoBuf );
 	}
 
 #if GL_ENABLE_INDEX_VERIFICATION

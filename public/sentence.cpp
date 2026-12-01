@@ -346,7 +346,9 @@ unsigned int CPhonemeTag::ComputeDataCheckSum()
 //-----------------------------------------------------------------------------
 // Purpose: Simple language to string and string to language lookup dictionary
 //-----------------------------------------------------------------------------
+#ifndef PLATFORM_64BITS
 #pragma pack(1)
+#endif
 
 struct CCLanguage
 {

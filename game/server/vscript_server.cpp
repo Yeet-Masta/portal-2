@@ -580,6 +580,11 @@ int SetMapAsPlayed( void )
 
 	return -1;
 }
+#else
+static void RequestMapRating( void ) {}
+static int GetMapIndexInPlayOrder( void ) { return -2; }
+static int GetNumMapsPlayed( void ) { return 0; }
+static int SetMapAsPlayed( void ) { return -2; }
 #endif // PORTAL2_PUZZLEMAKER
 
 bool VScriptServerInit()
@@ -642,12 +647,10 @@ bool VScriptServerInit()
 				ScriptRegisterFunction( g_pScriptVM, GetDeveloperLevel, "Gets the level of 'develoer'" );
 #if defined ( PORTAL2 )
 				ScriptRegisterFunction( g_pScriptVM, SetDucking, "Set the level of an audio ducking channel" );
-#if defined( PORTAL2_PUZZLEMAKER )
 				ScriptRegisterFunction( g_pScriptVM, RequestMapRating, "Pops up the map rating dialog for user input" );
 				ScriptRegisterFunction( g_pScriptVM, GetMapIndexInPlayOrder, "Determines which index (by order played) this map is. Returns -1 if entry is not found. -2 if this is not a known community map." );
 				ScriptRegisterFunction( g_pScriptVM, GetNumMapsPlayed, "Returns how many maps the player has played through." );
 				ScriptRegisterFunction( g_pScriptVM, SetMapAsPlayed, "Adds the current map to the play order and returns the new index therein. Returns -2 if this is not a known community map." );
-#endif	// PORTAL2_PUZZLEMAKER
 #endif	// PORTAL2
 
 				g_pScriptVM->RegisterAllClasses();

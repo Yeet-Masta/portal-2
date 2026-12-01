@@ -123,7 +123,7 @@
 #define _T( arg ) arg
 #endif
 #define INVALID_HANDLE_VALUE (void*)-1
-#define CloseHandle( arg ) close( (int) arg )
+#define CloseHandle( arg ) close( (int)(intp) arg )
 #if !defined(_PS3) && !defined(POSIX)
 #define ZeroMemory( ptr, size ) memset( ptr, 0, size )
 #endif
@@ -135,15 +135,15 @@
 #define FILE_BEGIN SEEK_SET
 #define FILE_END SEEK_END
 #endif
-#define SetFilePointer( handle, pos, ign, dir ) lseek( (int) handle, pos, dir )
+#define SetFilePointer( handle, pos, ign, dir ) lseek( (int)(intp) handle, pos, dir )
 bool ReadFile( void *handle, void *outbuf, unsigned int toread, DWORD *nread, void *ignored )
 {
-	*nread = read( (int) handle, outbuf, toread );
+	*nread = read( (int)(intp) handle, outbuf, toread );
 	return *nread == toread;
 }
 bool WriteFile( void *handle, void *buf, unsigned int towrite, DWORD *written, void *ignored )
 {
-	*written = write( (int) handle, buf, towrite );
+	*written = write( (int)(intp) handle, buf, towrite );
 	return *written == towrite;
 }
 
@@ -2801,8 +2801,8 @@ LUFILE *lufopen(void *z,unsigned int len,DWORD flags,ZRESULT *err)
 			*err=ZR_NODUPH;
 			return NULL;
 #else
-			h = (void*) dup( (int)hf );
-			res = (int) dup >= 0;
+			h = (void*) dup( (int)(intp)hf );
+			res = (int)(intp)h >= 0;
 #endif
 			if (!res) 
 			{
@@ -2829,7 +2829,7 @@ LUFILE *lufopen(void *z,unsigned int len,DWORD flags,ZRESULT *err)
 		canseek = (type==FILE_TYPE_DISK);
 #else
 		struct stat buf;
-		fstat( (int)h, &buf );
+		fstat( (int)(intp)h, &buf );
 		canseek = buf.st_mode & S_IFREG;
 #endif
 	}
@@ -4251,7 +4251,7 @@ ZRESULT TUnzip::Unzip(int index,void *dst,unsigned int len,DWORD flags)
 		settime=true;
 #else
 	struct stat sbuf;
-	fstat( (int)h, &sbuf );
+	fstat( (int)(intp)h, &sbuf );
 	settime = ( sbuf.st_mode & S_IFREG );
 #endif
 
@@ -4267,7 +4267,7 @@ ZRESULT TUnzip::Unzip(int index,void *dst,unsigned int len,DWORD flags)
 		tv[0].tv_usec = 0;
 		tv[1].tv_sec = ze.mtime;
 		tv[1].tv_usec = 0;
-		futimes( (int)h, tv );
+		futimes( (int)(intp)h, tv );
 #endif
 	}
 	if (flags!=ZIP_HANDLE) 

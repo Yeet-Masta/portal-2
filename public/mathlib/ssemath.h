@@ -547,10 +547,7 @@ FORCEINLINE fltx4 NegSIMD(const fltx4 &a) // negate: -a
 
 FORCEINLINE bool IsAllZeros( const fltx4 & a )								// all floats of a zero?
 {
-	return	( SubFloat( a, 0 ) == 0.0 ) &&
-		( SubFloat( a, 1 ) == 0.0 ) &&
-		( SubFloat( a, 2 ) == 0.0 ) &&
-		( SubFloat( a, 3 ) == 0.0 ) ;
+	return ( ( SubInt( a, 0 ) | SubInt( a, 1 ) | SubInt( a, 2 ) | SubInt( a, 3 ) ) == 0 );
 }
 
 
@@ -859,7 +856,7 @@ FORCEINLINE fltx4 SetWToZeroSIMD( const fltx4 & a )
 {
 	fltx4 retval;
 	retval = a;
-	SubFloat( retval, 0 ) = 0;
+	SubInt( retval, 3 ) = 0;
 	return retval;
 }
 
@@ -870,7 +867,13 @@ FORCEINLINE fltx4 LoadUnalignedSIMD( const void *pSIMD )
 
 FORCEINLINE fltx4 LoadUnaligned3SIMD( const void *pSIMD )
 {
-	return *( reinterpret_cast< const fltx4 *> ( pSIMD ) );
+	const float *p = reinterpret_cast<const float *>( pSIMD );
+	fltx4 retval;
+	SubFloat( retval, 0 ) = p[0];
+	SubFloat( retval, 1 ) = p[1];
+	SubFloat( retval, 2 ) = p[2];
+	SubInt( retval, 3 ) = 0;
+	return retval;
 }
 
 // load a single unaligned float into the x component of a SIMD word

@@ -16,7 +16,7 @@
 #include "appframework/iappsystem.h"
 #include "inputsystem/iinputsystem.h"
 
-#if defined(LINUX) || defined(_WIN32)
+#if defined(LINUX) || defined(_WIN32) || defined(USE_SDL)
 #include "togl/linuxwin/glmgrbasics.h"
 #include "togl/linuxwin/glmdisplay.h"
 #elif defined(OSX)
@@ -105,7 +105,7 @@ public:
 	virtual void GetCursorPosition( int *px, int *py ) = 0;
 #endif
 
-#ifndef OSX
+#if !defined(OSX) || defined(USE_SDL)
 	virtual void SetGammaRamp( const uint16 *pRed, const uint16 *pGreen, const uint16 *pBlue ) = 0;
 #endif
 	

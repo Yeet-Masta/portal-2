@@ -68,8 +68,13 @@ typedef void* VD3DHANDLE;
 #if !defined(_WINNT_)
 
 	typedef int INT;
+#if defined(OSX) && defined(PLATFORM_64BITS)
+	typedef unsigned int ULONG;
+	typedef int LONG;
+#else
 	typedef unsigned long ULONG;
 	typedef long LONG;
+#endif
 	typedef float FLOAT;
 #if !defined( OSX )
 	typedef unsigned int DWORD;
@@ -77,7 +82,11 @@ typedef void* VD3DHANDLE;
 	typedef unsigned short WORD;
 	typedef long long LONGLONG;
 	typedef unsigned int UINT;
+#if defined(OSX) && defined(PLATFORM_64BITS)
+	typedef int HRESULT;
+#else
 	typedef long HRESULT;
+#endif
 	typedef unsigned char BYTE;
 	#define CONST const
 		

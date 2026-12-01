@@ -30,7 +30,8 @@ const tchar* GetProcessorVendorId();
 
 static bool cpuid(uint32 function, uint32& out_eax, uint32& out_ebx, uint32& out_ecx, uint32& out_edx)
 {
-#if defined( _X360 ) || defined( _PS3 )
+#if defined( _X360 ) || defined( _PS3 ) || defined( __aarch64__ ) || defined( __arm64__ )
+	out_eax = out_ebx = out_ecx = out_edx = 0;
 	return false;
 #elif defined(GNUC)
 	asm("mov %%ebx, %%esi\n\t"
@@ -90,7 +91,7 @@ static bool cpuid(uint32 function, uint32& out_eax, uint32& out_ebx, uint32& out
 
 static bool CheckMMXTechnology(void)
 {
-#if defined( _X360 ) || defined( _PS3 ) 
+#if defined( _X360 ) || defined( _PS3 ) || defined( __aarch64__ ) || defined( __arm64__ )
 	return true;
 #else
     uint32 eax,ebx,edx,unused;
@@ -152,7 +153,7 @@ static bool IsWin98OrOlder()
 
 static bool CheckSSETechnology(void)
 {
-#if defined( _X360 ) || defined( _PS3 )
+#if defined( _X360 ) || defined( _PS3 ) || defined( __aarch64__ ) || defined( __arm64__ )
 	return true;
 #else
 	if ( IsWin98OrOlder() )
@@ -174,6 +175,8 @@ static bool CheckSSE2Technology(void)
 {
 #if defined( _X360 ) || defined( _PS3 )
 	return false;
+#elif defined( __aarch64__ ) || defined( __arm64__ )
+	return true;
 #else
 	uint32 eax,ebx,edx,unused;
     if ( !cpuid(1,eax,ebx,unused,edx) )

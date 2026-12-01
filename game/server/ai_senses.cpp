@@ -249,7 +249,7 @@ bool CAI_Senses::SeeEntity( CBaseEntity *pSightEnt )
 
 CBaseEntity *CAI_Senses::GetFirstSeenEntity( AISightIter_t *pIter, seentype_t iSeenType ) const
 { 
-	COMPILE_TIME_ASSERT( sizeof( AISightIter_t ) == sizeof( AISightIterVal_t ) );
+	COMPILE_TIME_ASSERT( sizeof( AISightIter_t ) >= sizeof( AISightIterVal_t ) );
 	
 	AISightIterVal_t *pIterVal = (AISightIterVal_t *)pIter;
 	
@@ -275,7 +275,7 @@ CBaseEntity *CAI_Senses::GetFirstSeenEntity( AISightIter_t *pIter, seentype_t iS
 
 CBaseEntity *CAI_Senses::GetNextSeenEntity( AISightIter_t *pIter ) const	
 { 
-	if ( ((int)*pIter) != -1 )
+	if ( ((int)(intp)*pIter) != -1 )
 	{
 		AISightIterVal_t *pIterVal = (AISightIterVal_t *)pIter;
 		
@@ -579,7 +579,7 @@ CSound* CAI_Senses::GetFirstHeardSound( AISoundIter_t *pIter )
 
 CSound* CAI_Senses::GetNextHeardSound( AISoundIter_t *pIter )
 {
-	int iCurrent = (int)*pIter;
+	int iCurrent = (int)(intp)*pIter;
 	if ( iCurrent == SOUNDLIST_EMPTY )
 	{
 		*pIter = (AISoundIter_t)SOUNDLIST_EMPTY;

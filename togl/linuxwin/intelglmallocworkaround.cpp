@@ -32,6 +32,9 @@ IntelGLMallocWorkaround* IntelGLMallocWorkaround::Get()
 
 bool IntelGLMallocWorkaround::Enable()
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return false;
+#else
 	if ( m_pfnMallocReentry != NULL )
 	{
 		return true;
@@ -45,4 +48,5 @@ bool IntelGLMallocWorkaround::Enable()
 	}
 
 	return true;
+#endif
 }

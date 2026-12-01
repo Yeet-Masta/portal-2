@@ -227,17 +227,17 @@ void CPrecacheHandler::CacheResource( PrecacheResourceType_t nType, const char *
 		case PARTICLE_MATERIAL:
 			{
 #ifdef CLIENT_DLL
-				// FIXME: NOTE! This is not 64-bit safe.
-				// Hopefully we can remove PARTICLE_MATERIAL soon though.
-				// It can go away once we retire the old-style particle system
-				int nIndex = (int)( ParticleMgr()->GetPMaterial( pName ) );
-#else
-				int nIndex = 0;
-#endif
+				PMaterialHandle hMat = ParticleMgr()->GetPMaterial( pName );
 				if ( pIndex )
 				{
-					*pIndex = nIndex;
+					*(PMaterialHandle*)pIndex = hMat;
 				}
+#else
+				if ( pIndex )
+				{
+					*pIndex = 0;
+				}
+#endif
 			}
 			break;
 

@@ -62,12 +62,43 @@ IFileReadBinary *g_pFSIOReadBinary = &s_FSIoIn;
 IFileWriteBinary *g_pFSIOWriteBinary = &s_FSIoOut;
 
 
+#ifdef PLATFORM_64BITS
+static CUtlVector<FileHandle_t> s_SoundUtilsHandles;
+static int RegisterSoundHandle( FileHandle_t h )
+{
+	if ( !h ) return 0;
+	for ( int i = 0; i < s_SoundUtilsHandles.Count(); ++i )
+	{
+		if ( !s_SoundUtilsHandles[i] )
+		{
+			s_SoundUtilsHandles[i] = h;
+			return i + 1;
+		}
+	}
+	return s_SoundUtilsHandles.AddToTail( h ) + 1;
+}
+static FileHandle_t LookupSoundHandle( int idx )
+{
+	if ( idx <= 0 || idx > s_SoundUtilsHandles.Count() ) return NULL;
+	return s_SoundUtilsHandles[idx - 1];
+}
+static void ReleaseSoundHandle( int idx )
+{
+	if ( idx > 0 && idx <= s_SoundUtilsHandles.Count() )
+		s_SoundUtilsHandles[idx - 1] = NULL;
+}
+#endif
+
 //-----------------------------------------------------------------------------
 // RIFF reader that use the file system
 //-----------------------------------------------------------------------------
 int CFSIOReadBinary::open( const char *pFileName )
 {
+#ifdef PLATFORM_64BITS
+	return RegisterSoundHandle( g_pFullFileSystem->Open( pFileName, "rb" ) );
+#else
 	return (int)g_pFullFileSystem->Open( pFileName, "rb" );
+#endif
 }
 
 int CFSIOReadBinary::read( void *pOutput, int size, int file )
@@ -75,7 +106,11 @@ int CFSIOReadBinary::read( void *pOutput, int size, int file )
 	if ( !file )
 		return 0;
 
+#ifdef PLATFORM_64BITS
+	return g_pFullFileSystem->Read( pOutput, size, LookupSoundHandle( file ) );
+#else
 	return g_pFullFileSystem->Read( pOutput, size, (FileHandle_t)file );
+#endif
 }
 
 void CFSIOReadBinary::seek( int file, int pos )
@@ -83,7 +118,11 @@ void CFSIOReadBinary::seek( int file, int pos )
 	if ( !file )
 		return;
 
+#ifdef PLATFORM_64BITS
+	g_pFullFileSystem->Seek( LookupSoundHandle( file ), pos, FILESYSTEM_SEEK_HEAD );
+#else
 	g_pFullFileSystem->Seek( (FileHandle_t)file, pos, FILESYSTEM_SEEK_HEAD );
+#endif
 }
 
 unsigned int CFSIOReadBinary::tell( int file )
@@ -91,7 +130,11 @@ unsigned int CFSIOReadBinary::tell( int file )
 	if ( !file )
 		return 0;
 
+#ifdef PLATFORM_64BITS
+	return g_pFullFileSystem->Tell( LookupSoundHandle( file ) );
+#else
 	return g_pFullFileSystem->Tell( (FileHandle_t)file );
+#endif
 }
 
 unsigned int CFSIOReadBinary::size( int file )
@@ -99,7 +142,11 @@ unsigned int CFSIOReadBinary::size( int file )
 	if ( !file )
 		return 0;
 
+#ifdef PLATFORM_64BITS
+	return g_pFullFileSystem->Size( LookupSoundHandle( file ) );
+#else
 	return g_pFullFileSystem->Size( (FileHandle_t)file );
+#endif
 }
 
 void CFSIOReadBinary::close( int file )
@@ -107,7 +154,12 @@ void CFSIOReadBinary::close( int file )
 	if ( !file )
 		return;
 
+#ifdef PLATFORM_64BITS
+	g_pFullFileSystem->Close( LookupSoundHandle( file ) );
+	ReleaseSoundHandle( file );
+#else
 	g_pFullFileSystem->Close( (FileHandle_t)file );
+#endif
 }
 
 
@@ -117,17 +169,30 @@ void CFSIOReadBinary::close( int file )
 int CFSIOWriteBinary::create( const char *pFileName )
 {
 	g_pFullFileSystem->SetFileWritable( pFileName, true );
+#ifdef PLATFORM_64BITS
+	return RegisterSoundHandle( g_pFullFileSystem->Open( pFileName, "wb" ) );
+#else
 	return (int)g_pFullFileSystem->Open( pFileName, "wb" );
+#endif
 }
 
 int CFSIOWriteBinary::write( void *pData, int size, int file )
 {
+#ifdef PLATFORM_64BITS
+	return g_pFullFileSystem->Write( pData, size, LookupSoundHandle( file ) );
+#else
 	return g_pFullFileSystem->Write( pData, size, (FileHandle_t)file );
+#endif
 }
 
 void CFSIOWriteBinary::close( int file )
 {
+#ifdef PLATFORM_64BITS
+	g_pFullFileSystem->Close( LookupSoundHandle( file ) );
+	ReleaseSoundHandle( file );
+#else
 	g_pFullFileSystem->Close( (FileHandle_t)file );
+#endif
 }
 
 void CFSIOWriteBinary::seek( int file, int pos )

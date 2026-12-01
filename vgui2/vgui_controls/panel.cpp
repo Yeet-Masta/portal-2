@@ -3382,7 +3382,10 @@ void Panel::RequestFocus(int direction)
 //-----------------------------------------------------------------------------
 void Panel::OnRequestFocus(VPANEL subFocus, VPANEL defaultPanel)
 {
-	CallParentFunction(new KeyValues("OnRequestFocus", "subFocus", subFocus, "defaultPanel", defaultPanel));
+	KeyValues *kv = new KeyValues("OnRequestFocus");
+	kv->SetPtr("subFocus", (void *)subFocus);
+	kv->SetPtr("defaultPanel", (void *)defaultPanel);
+	CallParentFunction(kv);
 }
 
 //-----------------------------------------------------------------------------
@@ -5517,8 +5520,16 @@ void Panel::OnMessage(const KeyValues *params, VPANEL ifromPanel)
 
 						if ( (DATATYPE_INT == pMap->firstParamType) && (DATATYPE_INT == pMap->secondParamType) )
 						{
-							typedef void (Panel::*MessageFunc_IntInt_t)(int, int);
-							(this->*((MessageFunc_IntInt_t)pMap->func))( param1->GetInt(), param2->GetInt() );
+							if ( param1->GetDataType() == KeyValues::TYPE_PTR || param2->GetDataType() == KeyValues::TYPE_PTR )
+							{
+								typedef void (Panel::*MessageFunc_PtrPtr_t)(void *, void *);
+								(this->*((MessageFunc_PtrPtr_t)pMap->func))( param1->GetPtr(), param2->GetPtr() );
+							}
+							else
+							{
+								typedef void (Panel::*MessageFunc_IntInt_t)(int, int);
+								(this->*((MessageFunc_IntInt_t)pMap->func))( param1->GetInt(), param2->GetInt() );
+							}
 						}
 						else if ( (DATATYPE_PTR == pMap->firstParamType) && (DATATYPE_INT == pMap->secondParamType) )
 						{
@@ -5615,8 +5626,16 @@ void Panel::OnOldMessage(KeyValues *params, VPANEL ifromPanel)
 				case 2:
 					if ( (DATATYPE_INT == pMessageMap[i].firstParamType) && (DATATYPE_INT == pMessageMap[i].secondParamType) )
 					{
-						typedef void (Panel::*MessageFunc_IntInt_t)(int, int);
-						(this->*((MessageFunc_IntInt_t)pMessageMap[i].func))( params->GetInt(pMessageMap[i].firstParamName), params->GetInt(pMessageMap[i].secondParamName) );
+						if ( params->GetDataType(pMessageMap[i].firstParamName) == KeyValues::TYPE_PTR || params->GetDataType(pMessageMap[i].secondParamName) == KeyValues::TYPE_PTR )
+						{
+							typedef void (Panel::*MessageFunc_PtrPtr_t)(void *, void *);
+							(this->*((MessageFunc_PtrPtr_t)pMessageMap[i].func))( params->GetPtr(pMessageMap[i].firstParamName), params->GetPtr(pMessageMap[i].secondParamName) );
+						}
+						else
+						{
+							typedef void (Panel::*MessageFunc_IntInt_t)(int, int);
+							(this->*((MessageFunc_IntInt_t)pMessageMap[i].func))( params->GetInt(pMessageMap[i].firstParamName), params->GetInt(pMessageMap[i].secondParamName) );
+						}
 					}
 					else if ( (DATATYPE_PTR == pMessageMap[i].firstParamType) && (DATATYPE_INT == pMessageMap[i].secondParamType) )
 					{

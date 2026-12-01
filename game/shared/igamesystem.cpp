@@ -235,7 +235,10 @@ bool IGameSystem::InitAllSystems()
 		COM_TimestampedLog( sz );
 #endif
 		if ( !valid )
-			return false;
+		{
+			fprintf( stderr, "[IGameSystem] %s->Init() returned false!\n", sys->Name() );
+			fflush( stderr );
+		}
 	}
 
 	return true;

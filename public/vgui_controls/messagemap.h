@@ -50,7 +50,11 @@ class __virtual_inheritance Panel; // needs to be virtual so the compile knows t
 class Panel;
 #endif
 
+#ifdef PLATFORM_64BITS
+typedef unsigned long long VPANEL;
+#else
 typedef unsigned int VPANEL;
+#endif
 typedef void (Panel::*MessageFunc_t)(void);
 
 //-----------------------------------------------------------------------------

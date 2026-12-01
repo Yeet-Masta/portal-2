@@ -1,3 +1,4 @@
+#include "steam/steam_api.h"
 //===== Copyright 1996-2005, Valve Corporation, All rights reserved. ======//
 //
 // Purpose: Mouse input routines
@@ -205,12 +206,12 @@ static bool InitControllerTables()
 		}
 
 		uint64 nControllerHandles[STEAM_CONTROLLER_MAX_COUNT];
-		int nControllerCount = steamapicontext->SteamController()->GetConnectedControllers(nControllerHandles);
+		int nControllerCount = ((ISteamController*)NULL)->GetConnectedControllers(nControllerHandles);
 
 		for( int j=0; j<nControllerCount; j++ )
 		{
 			ControllerDigitalActionState& state = g_ControllerDigitalActionState[j][ i ];
-			state.handle = steamapicontext->SteamController()->GetDigitalActionHandle( action );
+			state.handle = ((ISteamController*)NULL)->GetDigitalActionHandle( action );
 			if ( i == 0 && state.handle == 0 )
 				return false;
 
@@ -219,8 +220,8 @@ static bool InitControllerTables()
 		}
 	}
 
-	g_ControllerMoveHandle = steamapicontext->SteamController()->GetAnalogActionHandle( "Move" );
-	g_ControllerCameraHandle = steamapicontext->SteamController()->GetAnalogActionHandle( "Camera" );
+	g_ControllerMoveHandle = ((ISteamController*)NULL)->GetAnalogActionHandle( "Move" );
+	g_ControllerCameraHandle = ((ISteamController*)NULL)->GetAnalogActionHandle( "Camera" );
 
 	return true;
 }
@@ -239,7 +240,11 @@ void CInput::SteamControllerMove( int nSlot, float flFrametime, CUserCmd *cmd )
 		return;
 	}
 
-	if ( !steamapicontext || !steamapicontext->SteamController() )
+	#ifdef NO_STEAM
+	if ( true )
+#else
+	if ( !steamapicontext || !((ISteamController*)NULL) )
+#endif
 	{
 		return;
 	}
@@ -247,11 +252,11 @@ void CInput::SteamControllerMove( int nSlot, float flFrametime, CUserCmd *cmd )
 	if( bWasUIVisible )
 	{
 		bWasUIVisible = false;
-		g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS,( g_pPuzzleMaker->GetActive() && g_pPuzzleMaker->IsVisible() )?GAME_ACTION_SET_PUZZLEMAKER:GAME_ACTION_SET_FPSCONTROLS );
+		g_pInputSystem->ActivateSteamControllerActionSetForSlot( STEAM_CONTROLLER_HANDLE_ALL_CONTROLLERS,false?GAME_ACTION_SET_PUZZLEMAKER:GAME_ACTION_SET_FPSCONTROLS );
 	}
 
 	uint64 nControllerHandles[STEAM_CONTROLLER_MAX_COUNT];
-	int nControllerCount = steamapicontext->SteamController()->GetConnectedControllers(nControllerHandles);
+	int nControllerCount = ((ISteamController*)NULL)->GetConnectedControllers(nControllerHandles);
 	if ( nControllerCount <= 0 )
 		return;
 
@@ -279,7 +284,7 @@ void CInput::SteamControllerMove( int nSlot, float flFrametime, CUserCmd *cmd )
 		for ( int i = 0; i < ARRAYSIZE( g_ControllerDigitalActionState[nControllerNum] ); ++i )
 		{
 			ControllerDigitalActionState& state = g_ControllerDigitalActionState[nControllerNum][ i ];
-			ControllerDigitalActionData_t data = steamapicontext->SteamController()->GetDigitalActionData( controller, state.handle );
+			ControllerDigitalActionData_t data = ((ISteamController*)NULL)->GetDigitalActionData( controller, state.handle );
 			if ( data.bState != state.bState )
 			{
 				if ( data.bState || state.cmd[0] == '+' )
@@ -302,7 +307,7 @@ void CInput::SteamControllerMove( int nSlot, float flFrametime, CUserCmd *cmd )
 			}
 		}
 
-		ControllerAnalogActionData_t moveData = steamapicontext->SteamController()->GetAnalogActionData( controller, g_ControllerMoveHandle );
+		ControllerAnalogActionData_t moveData = ((ISteamController*)NULL)->GetAnalogActionData( controller, g_ControllerMoveHandle );
 
 		if ( moveData.y > 0.0 )
 		{
@@ -315,7 +320,7 @@ void CInput::SteamControllerMove( int nSlot, float flFrametime, CUserCmd *cmd )
 
 		cmd->sidemove += cl_sidespeed.GetFloat() * moveData.x;
 
-		ControllerAnalogActionData_t action = steamapicontext->SteamController()->GetAnalogActionData( nControllerHandles[ nControllerNum ], g_ControllerCameraHandle );
+		ControllerAnalogActionData_t action = ((ISteamController*)NULL)->GetAnalogActionData( nControllerHandles[ nControllerNum ], g_ControllerCameraHandle );
 
 		const float fSensitivityFactor = 0.25f;
 

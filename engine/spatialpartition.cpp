@@ -114,11 +114,11 @@ struct EntityInfo_t
 
 struct LeafListData_t
 {
-	UtlHashFastHandle_t		m_hVoxel;	// Voxel handle the entity is in.
+	UtlHashFixedHandle_t		m_hVoxel;	// Voxel handle the entity is in.
 	int						m_iEntity;	// Entity list index for voxel
 };
 
-typedef CUtlFixedLinkedList<LeafListData_t>	CLeafList;
+typedef CUtlLinkedList<LeafListData_t, int, true>	CLeafList;
 
 typedef CVarBitVec CPartitionVisits;
 
@@ -236,7 +236,7 @@ private:
 	Vector											m_vecVoxelOrigin;	// Voxel space (hash) origin.
 	CHashTable										m_aVoxelHash;		// Voxel tree (hash) - data = entity list head handle (m_aEntityList)
 	int												m_nVoxelDelta[3];	// Voxel world - width(Dx), height(Dy), depth(Dz)
-	CUtlFixedLinkedList<CSpatialEntry>				m_aEntityList;	// Pool - Linked list(multilist) of entities per leaf.
+	CUtlLinkedList<CSpatialEntry, int, true>				m_aEntityList;	// Pool - Linked list(multilist) of entities per leaf.
 	CVoxelTree										*m_pTree;
 	int												m_nLevel;
 	float											m_flVoxelSize;
@@ -738,7 +738,7 @@ void CVoxelHash::InsertIntoTree( SpatialPartitionHandle_t hPartition, Voxel_t vo
 				m_aEntityList[iEntity].m_handle = hPartition;
 				m_aEntityList[iEntity].m_nListMask = nListMask;
 				
-				UtlHashFastHandle_t hHash = m_aVoxelHash.Find( voxel.uiVoxel );
+				UtlHashFixedHandle_t hHash = m_aVoxelHash.Find( voxel.uiVoxel );
 				if ( hHash == m_aVoxelHash.InvalidHandle() )
 				{
 					// Add voxel(leaf) to hash.
@@ -788,7 +788,7 @@ void CVoxelHash::RemoveFromTree( SpatialPartitionHandle_t hPartition )
 		// Get the next voxel - if any.
 		iNext = leafList.Next( iLeaf );
 
-		UtlHashFastHandle_t hHash = leafList[iLeaf].m_hVoxel;
+		UtlHashFixedHandle_t hHash = leafList[iLeaf].m_hVoxel;
 		if ( hHash == m_aVoxelHash.InvalidHandle() )
 		{
 			iLeaf = iNext;
@@ -834,7 +834,7 @@ void CVoxelHash::UpdateListMask( SpatialPartitionHandle_t hPartition )
 	// single voxel
 	if ( vmin.uiVoxel == vmax.uiVoxel )
 	{
-		UtlHashFastHandle_t hHash = m_aVoxelHash.Find( vmin.uiVoxel );
+		UtlHashFixedHandle_t hHash = m_aVoxelHash.Find( vmin.uiVoxel );
 		if ( hHash != m_aVoxelHash.InvalidHandle() )
 		{
 			for ( int i = m_aVoxelHash.Element( hHash ); i != m_aEntityList.InvalidIndex(); i = m_aEntityList.Next(i) )
@@ -865,7 +865,7 @@ void CVoxelHash::UpdateListMask( SpatialPartitionHandle_t hPartition )
 			voxel.bitsVoxel.z = vmin.bitsVoxel.z;
 			for ( int iZ = 0; iZ <= cz; ++iZ, ++voxel.bitsVoxel.z )
 			{
-				UtlHashFastHandle_t hHash = m_aVoxelHash.Find( voxel.uiVoxel );
+				UtlHashFixedHandle_t hHash = m_aVoxelHash.Find( voxel.uiVoxel );
 				if ( hHash != m_aVoxelHash.InvalidHandle() )
 				{
 					for ( int i = m_aVoxelHash.Element( hHash ); i != m_aEntityList.InvalidIndex(); i = m_aEntityList.Next(i) )
@@ -1105,7 +1105,7 @@ template <class T>
 bool CVoxelHash::EnumerateElementsInVoxel( Voxel_t voxel, const T &intersectTest, SpatialPartitionListMask_t listMask, IPartitionEnumerator* pIterator )
 {
 	// If the voxel doesn't exist, nothing to iterate over
-	UtlHashFastHandle_t hHash = m_aVoxelHash.Find( voxel.uiVoxel );
+	UtlHashFixedHandle_t hHash = m_aVoxelHash.Find( voxel.uiVoxel );
 	if ( hHash == m_aVoxelHash.InvalidHandle() )
 		return true;
 
@@ -1153,7 +1153,7 @@ bool CVoxelHash::EnumerateElementsInSingleVoxel( Voxel_t voxel, const T &interse
 	// NOTE: We don't have to do the enum id checking, nor do we have to up the
 	// nesting level, since this only visits 1 voxel.
 	int iEntityList;
-	UtlHashFastHandle_t hHash = m_aVoxelHash.Find( voxel.uiVoxel );
+	UtlHashFixedHandle_t hHash = m_aVoxelHash.Find( voxel.uiVoxel );
 	if ( hHash != m_aVoxelHash.InvalidHandle() )
 	{
 		iEntityList = m_aVoxelHash.Element( hHash );
@@ -1604,7 +1604,7 @@ bool CVoxelHash::EnumerateElementsAtPoint( SpatialPartitionListMask_t listMask,
 	// NOTE: We don't have to do the enum id checking, nor do we have to up the
 	// nesting level, since this only visits 1 voxel.
 	int iEntityList;
-	UtlHashFastHandle_t hHash = m_aVoxelHash.Find( v.uiVoxel );
+	UtlHashFixedHandle_t hHash = m_aVoxelHash.Find( v.uiVoxel );
 	if ( hHash != m_aVoxelHash.InvalidHandle() )
 	{
 		iEntityList = m_aVoxelHash.Element( hHash );
@@ -1738,7 +1738,7 @@ void CVoxelHash::RenderObjectInVoxel( SpatialPartitionHandle_t hPartition, CPart
 //-----------------------------------------------------------------------------
 void CVoxelHash::RenderObjectsInVoxel( Voxel_t voxel, CPartitionVisitor *pVisitor, bool bRenderVoxel, float flTime )
 {
-	UtlHashFastHandle_t hHash = m_aVoxelHash.Find( voxel.uiVoxel );
+	UtlHashFixedHandle_t hHash = m_aVoxelHash.Find( voxel.uiVoxel );
 	if ( hHash == m_aVoxelHash.InvalidHandle() )
 		return;
 

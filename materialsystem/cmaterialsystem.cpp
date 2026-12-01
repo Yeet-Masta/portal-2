@@ -764,7 +764,7 @@ bool CMaterialSystem::Connect( CreateInterfaceFn factory )
 	// /System/Library/Frameworks/CoreServices.framework/Frameworks/CarbonCore.framework/Headers/Threads.h:520:
 	// error: declaration of C function ‘OSErr CreateThreadPool(ThreadStyle, SInt16, Size)’
 
-#ifdef _OSX
+#if defined( _OSX ) && !defined( USE_SDL )
 #define  LAUNCHERMGR_INTERFACE_VERSION "CocoaMgrInterface006"
 #else
 #define  LAUNCHERMGR_INTERFACE_VERSION "SDLMgrInterface001"
@@ -3864,11 +3864,12 @@ void CMaterialSystem::EndFrame( void )
 
 	if ( m_ThreadMode == MATERIAL_SINGLE_THREADED )
 	{
-		for ( int i = 0; i < m_threadEvents.Count(); i++ )
+		CUtlVector< uint32 > threadEvents;
+		threadEvents.Swap( m_threadEvents );
+		for ( int i = 0; i < threadEvents.Count(); i++ )
 		{
-			g_pShaderDevice->HandleThreadEvent(m_threadEvents[i]);
+			g_pShaderDevice->HandleThreadEvent(threadEvents[i]);
 		}
-		m_threadEvents.RemoveAll();
 	}
 
 	if ( m_ThreadMode == MATERIAL_SINGLE_THREADED || m_ThreadMode == MATERIAL_QUEUED_SINGLE_THREADED )

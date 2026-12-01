@@ -1,3 +1,6 @@
+#ifndef RGB
+#define RGB(r,g,b) ((unsigned int)(((unsigned char)(r)|((unsigned short)((unsigned char)(g))<<8))|(((unsigned int)(unsigned char)(b))<<16)))
+#endif
 //========= Copyright © 1996-2005, Valve Corporation, All rights reserved. ============//
 //
 // Purpose: 
@@ -83,7 +86,7 @@ filename MIP x y width height
 must be multiples of sixteen
 ==============
 */
-int GrabMip ( HANDLE hdib, unsigned char *lump_p, char *lumpname, COLORREF crf, int *width, int *height)
+int GrabMip ( HANDLE hdib, unsigned char *lump_p, char *lumpname, unsigned int crf, int *width, int *height)
 {
 #ifndef _WIN32
 	return 0;
@@ -212,7 +215,7 @@ void UpdateLogoWAD( void *phdib, int r, int g, int b )
 	pszName = &logoname[ 0 ];
 
 	HANDLE hdib = (HANDLE)phdib;
-	COLORREF crf = RGB( r, g, b );
+	unsigned int crf = RGB( r, g, b );
 
 	if ((!pszName) || (pszName[0] == 0) || (hdib == NULL))
 		return;

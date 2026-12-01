@@ -179,6 +179,13 @@ public:
 			::MessageBox( NULL, pMessage, "Error!", MB_OK | MB_SYSTEMMODAL | MB_ICONERROR );
 		}
 #elif defined(OSX)
+		if ( pContext->m_Severity == LS_WARNING || pContext->m_Severity == LS_ASSERT || pContext->m_Severity == LS_ERROR )
+		{
+			fprintf( stderr, "[LAUNCHER %d] %s\n", (int)pContext->m_Severity, pMessage );
+			fflush( stderr );
+			if ( getenv( "PORTAL2_NO_ALERTS" ) )
+				return;
+		}
 		CFOptionFlags responseFlags;
 		CFStringRef message;
 		message = CFStringCreateWithCString(NULL, pMessage, CFStringGetSystemEncoding() ) ;
@@ -748,7 +755,7 @@ bool CSourceAppSystemGroup::Create()
 		{ "", "" }					// Required to terminate the list
 	};
 
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 	AddSystem( (IAppSystem *)CreateCCocoaMgr(), COCOAMGR_INTERFACE_VERSION );
 #endif
 
@@ -1735,7 +1742,7 @@ extern "C" DLL_EXPORT int LauncherMain( int argc, char **argv )
 
 		CSourceAppSystemGroup sourceSystems;
 		CSteamApplication steamApplication( &sourceSystems );
-#ifdef OSX
+#if defined(OSX) && !defined(USE_SDL)
 		extern int ValveCocoaMain( CAppSystemGroup *pApp );
 		int nRetval = ValveCocoaMain( &steamApplication ); 
 #else

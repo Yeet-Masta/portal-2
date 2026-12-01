@@ -260,7 +260,7 @@ void ShiftSteamControllerInput( bool bRadialMode )
 		return;
 
 	CRadialMenu *pRadialMenu = GET_HUDELEMENT( CRadialMenu );
-	if ( pRadialMenu && g_pInputSystem->IsSteamControllerActive() && steamapicontext)
+	if ( false )
 	{
 		ASSERT_LOCAL_PLAYER_RESOLVABLE();
 		int nSlot = GET_ACTIVE_SPLITSCREEN_SLOT();

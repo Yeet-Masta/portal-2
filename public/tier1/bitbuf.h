@@ -331,7 +331,7 @@ inline void bf_write::WriteUBitLong( unsigned int curData, int numbits, bool bCh
 
 	// Mask in a dword.
 	unsigned int iDWord = iCurBit >> 5;
-	Assert( (iDWord*4 + sizeof(long)) <= (unsigned int)m_nDataBytes );
+	Assert( (iDWord*4 + sizeof(int32)) <= (unsigned int)m_nDataBytes );
 
 	unsigned long iCurBitMasked = iCurBit & 31;
 
@@ -616,9 +616,9 @@ inline int old_bf_read::ReadOneBit()
 
 inline float old_bf_read::ReadBitFloat()
 {
-	long val;
+	int32 val;
 
-	Assert(sizeof(float) == sizeof(long));
+	Assert(sizeof(float) == sizeof(int32));
 	Assert(sizeof(float) == 4);
 
 	if(CheckForOverflow(32))
@@ -1100,7 +1100,7 @@ FORCEINLINE int CBitRead::GetNumBitsRead( void ) const
 	if ( ! m_pData )									   // pesky null ptr bitbufs. these happen.
 		return 0;
 
-	int nCurOfs = ((int(m_pDataIn) - int(m_pData))/4) - 1;
+	int nCurOfs = ((intp(m_pDataIn) - intp(m_pData))/4) - 1;
 	nCurOfs  *= 32;
 	nCurOfs += ( 32 - m_nBitsAvail );
 	int nAdjust = 8 * ( m_nDataBytes & 3 );
@@ -1201,12 +1201,12 @@ FORCEINLINE int CBitRead::ReadSBitLong( int numbits )
 
 FORCEINLINE int CBitRead::ReadLong( void )
 {
-	return ( int ) ReadUBitLong( sizeof(long) << 3 );
+	return ( int ) ReadUBitLong( 32 );
 }
 
 FORCEINLINE float CBitRead::ReadFloat( void )
 {
-	uint32 nUval = ReadUBitLong( sizeof(long) << 3 );
+	uint32 nUval = ReadUBitLong( 32 );
 	return * ( ( float * ) &nUval );
 }
 

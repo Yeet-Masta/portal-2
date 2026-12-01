@@ -748,7 +748,7 @@ Obstacle_t CAI_PlaneSolver::AddGlobalObstacle( const Vector &center, float radiu
 
 void CAI_PlaneSolver::RemoveGlobalObstacle( Obstacle_t hObstacle )
 {
-	s_GlobalObstacles.Remove( (int)hObstacle );
+	s_GlobalObstacles.Remove( (int)(intp)hObstacle );
 }
 
 void CAI_PlaneSolver::RemoveGlobalObstacles( void )

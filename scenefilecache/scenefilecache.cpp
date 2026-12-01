@@ -235,7 +235,7 @@ int CSceneFileCache::FindSceneInImage( const char *pSceneName )
 #endif
 	V_SetExtension( szCleanName, ".vcd", sizeof( szCleanName ) );
 
-	CRC32_t crcFilename = CRC32_ProcessSingleBuffer( szCleanName, strlen( szCleanName ) );
+	uint32 crcFilename = (uint32)CRC32_ProcessSingleBuffer( szCleanName, strlen( szCleanName ) );
 
 	// use binary search, entries are sorted by ascending crc
 	int nLowerIdx = 1;
@@ -249,7 +249,7 @@ int CSceneFileCache::FindSceneInImage( const char *pSceneName )
 		else
 		{
 			int nMiddleIndex = ( nLowerIdx + nUpperIdx )/2;
-			CRC32_t nProbe = pEntries[nMiddleIndex-1].crcFilename;
+			uint32 nProbe = pEntries[nMiddleIndex-1].crcFilename;
 			if ( crcFilename < nProbe )
 			{
 				nUpperIdx = nMiddleIndex - 1;

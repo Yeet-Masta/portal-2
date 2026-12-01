@@ -91,7 +91,7 @@ private:
 	void FlushQuery( OcclusionQueryObjectHandle_t hOcclusionQuery, int nIndex );
 
 	// Occlusion query objects
-	CUtlFixedLinkedList<OcclusionQueryObject_t>	m_OcclusionQueryObjects;
+	CUtlLinkedList<OcclusionQueryObject_t, int>	m_OcclusionQueryObjects;
 	CThreadFastMutex m_Mutex;
 	int m_nFrameCount;
 };

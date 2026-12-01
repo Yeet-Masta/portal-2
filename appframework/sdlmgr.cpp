@@ -671,7 +671,7 @@ bool CSDLMgr::CreateHiddenGameWindow( const char *pTitle, bool bWindowed, int wi
 	if (m_Window == NULL)
 		Error( "Failed to create SDL window: %s", SDL_GetError() );
 
-#ifdef OSX
+#if defined(OSX) && !defined(PLATFORM_64BITS)
 	GLMRendererInfoFields rendererInfo;
 	GetDisplayDB()->GetRendererInfo( 0, &rendererInfo );
 	//-----------------------------------------------------------------------------------------
@@ -1995,7 +1995,7 @@ void CSDLMgr::GetDesiredPixelFormatAttribsAndRendererInfo( uint **ptrOut, uint *
 	{
 		GLMDisplayDB *db = GetDisplayDB();
 #ifdef OSX
-		*rendInfoOut = db->m_renderers->Head()->m_info;
+		*rendInfoOut = db->m_renderer.m_info;
 #else
 		*rendInfoOut = db->m_renderer.m_info;
 #endif
@@ -2055,7 +2055,7 @@ GLMDisplayDB *CSDLMgr::GetDisplayDB( void )
 	return m_displayDB;
 }
 
-#ifndef OSX
+#if !defined(OSX) || defined(USE_SDL)
 #include "glmdisplaydb_linuxwin.inl"
 #endif
 

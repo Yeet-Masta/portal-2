@@ -1552,11 +1552,11 @@ static void R_AddDecalToSurface(
 CUtlVector<DecalSortVertexFormat_t>	g_aDecalFormats;
 
 CUtlVector<DecalSortTrees_t>		g_aDecalSortTrees;
-CUtlFixedLinkedList<decal_t*>		g_aDecalSortPool;
+CUtlLinkedList<decal_t*, int>		g_aDecalSortPool;
 int									g_nDecalSortCheckCount;
 int									g_nBrushModelDecalSortCheckCount;
 
-CUtlFixedLinkedList<decal_t*>		g_aDispDecalSortPool;
+CUtlLinkedList<decal_t*, int>		g_aDispDecalSortPool;
 CUtlVector<DecalSortTrees_t>		g_aDispDecalSortTrees;
 int									g_nDispDecalSortCheckCount;
 

@@ -453,7 +453,7 @@ CBaseModPanel::CBaseModPanel(): BaseClass(0, "CBaseModPanel"),
 
 #endif // !NO_STEAM
 
-#if !defined(_GAMECONSOLE )
+#if !defined(_GAMECONSOLE ) && !defined( NO_STEAM )
 	m_eCurrentQuickPlayEnumerationType = k_EWorkshopEnumerationTypeRankedByVote;
 #endif 
 }
@@ -2521,7 +2521,7 @@ void CBaseModPanel::OnEvent( KeyValues *pEvent )
 					CUIGameData::Get()->OpenWaitScreen( szWaitScreenText, 0.0f, pSettings );
 
 					KeyValues *kvParamsMigrate = new KeyValues( "MigrateHostToClient" );
-					kvParamsMigrate->SetUint64( "session", (uint64)(uint32)pIMatchSession );
+					kvParamsMigrate->SetUint64( "session", (uint64)(uintptr_t)pIMatchSession );
 					kvParamsMigrate->SetUint64( "clxuid", clxuid );
 					this->PostMessage( this, kvParamsMigrate );
 					return;
@@ -2580,7 +2580,7 @@ void CBaseModPanel::OnKeyCodePressed( KeyCode code )
 void CBaseModPanel::MigrateHostToClient( KeyValues *params )
 {
 	IMatchSession *pIMatchSession = g_pMatchFramework->GetMatchSession();
-	if ( !pIMatchSession || ( (uint64)(uint32)pIMatchSession != params->GetUint64( "session" ) ) )
+	if ( !pIMatchSession || ( (uint64)(uintptr_t)pIMatchSession != params->GetUint64( "session" ) ) )
 		return;
 
 	// Relinquish the host rights

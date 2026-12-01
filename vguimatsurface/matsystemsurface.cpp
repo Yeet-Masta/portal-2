@@ -17,7 +17,7 @@
 #ifdef OSX
 #include <Carbon/Carbon.h>
 #endif
-#ifdef LINUX
+#if defined(LINUX) || (defined(OSX) && defined(PLATFORM_64BITS))
 #include <fontconfig/fontconfig.h>
 #endif
 
@@ -165,7 +165,7 @@ EXPOSE_SINGLE_INTERFACE_GLOBALVAR( CMatSystemSurface, ISurface,
 EXPOSE_SINGLE_INTERFACE_GLOBALVAR( CMatSystemSurface, ISchemeSurface, 
 						SCHEME_SURFACE_INTERFACE_VERSION, g_MatSystemSurface );
 
-#ifdef LINUX
+#if defined(LINUX) || (defined(OSX) && defined(PLATFORM_64BITS))
 CUtlDict< CMatSystemSurface::font_entry, unsigned short > CMatSystemSurface::m_FontData;
 #endif
 
@@ -299,8 +299,7 @@ bool CMatSystemSurface::Connect( CreateInterfaceFn factory )
 
 #ifdef USE_SDL
 	g_pLauncherMgr = (ILauncherMgr *)factory(  SDLMGR_INTERFACE_VERSION, NULL );
-#endif
-#if defined( OSX )
+#elif defined( OSX ) && !defined( PLATFORM_64BITS )
 	g_pLauncherMgr = (ILauncherMgr *)factory(  COCOAMGR_INTERFACE_VERSION, NULL );
 #endif
 
@@ -487,7 +486,7 @@ InitReturnVal_t CMatSystemSurface::Init( void )
 	{
 		FontManager().SetLanguage( "english" );
 	}
-#ifdef LINUX
+#if defined(LINUX) || (defined(OSX) && defined(PLATFORM_64BITS))
 	FontManager().SetFontDataHelper( &CMatSystemSurface::FontDataHelper );
 #endif
 
@@ -709,7 +708,7 @@ bool CMatSystemSurface::SupportsFeature( SurfaceFeature_t feature )
 
 void CMatSystemSurface::AttachToWindow( void *hWnd, bool bLetAppDriveInput )
 {
-#ifdef LINUX
+#if defined(LINUX) || (defined(OSX) && defined(PLATFORM_64BITS))
 	InputDetachFromWindow( m_HWnd );
 	m_HWnd = hWnd;
 	if ( hWnd )
@@ -2433,7 +2432,7 @@ bool CMatSystemSurface::AddCustomFontFile( const char *fontFileName )
 #endif // X360
 #elif defined( _PS3 )
 	return true;
-#elif defined( OSX )
+#elif defined( OSX ) && !defined( PLATFORM_64BITS )
 	// Just load the font data, decrypt in memory and register for this process
 	CUtlBuffer buf;
 	if ( !g_pFullFileSystem->ReadFile( fontFileName, NULL, buf ) )
@@ -2480,7 +2479,7 @@ bool CMatSystemSurface::AddCustomFontFile( const char *fontFileName )
   }
 #endif
 	return err == noErr;
-#elif defined(LINUX)
+#elif defined(LINUX) || (defined(OSX) && defined(PLATFORM_64BITS))
 
 	int size;
 	if ( CMatSystemSurface::FontDataHelper( NULL, size, fontFileName ) )
@@ -2492,7 +2491,7 @@ bool CMatSystemSurface::AddCustomFontFile( const char *fontFileName )
 #endif
 }
 
-#ifdef LINUX
+#if defined(LINUX) || (defined(OSX) && defined(PLATFORM_64BITS))
 
 static void RemoveSpaces( CUtlString &str )
 {
