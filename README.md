@@ -19,7 +19,6 @@ Surprisingly, a lot of the game is genuinely playable natively on Apple Silicon 
 
 ## Known Limitations / Quirks
 
-- **No audio yet** (`-nosound` by default; Miles `vaudio_miles` is 32-bit proprietary and not ported).
 - **No Bink video** (`g_pBIK` is `NULL`-guarded; elevator/background `.bik` screens don't play video).
 - **No Steam / Co-op / Puzzle Maker** (`-UPORTAL2_PUZZLEMAKER`, `NO_STEAM`).
 - **Must pass `-glmdisablemtgl`** on Apple Silicon macOS to avoid random `GLEngine` MTGL startup heap-corruption crashes (already handled in the launch scripts).
