@@ -11,7 +11,14 @@
 
 // LINUXTODO : took out cmdline here
 bool g_bUsePseudoBufs = false; //( Plat_GetCommandLineA() ) ? ( strstr( Plat_GetCommandLineA(), "-gl_enable_pseudobufs" ) != NULL ) : false;
+#ifdef OSX
+// On Apple Silicon (AppleMetalOpenGLRenderer), glBufferSubData() forces GLDContextRec::flushResource()
+// on every dynamic mesh unlock, stalling the GPU pipeline hundreds of times per frame.
+// Disabling the static staging buffer lets CGLMBuffer use GL_APPLE_flush_buffer_range / unsynchronized map.
+bool g_bDisableStaticBuffer = true;
+#else
 bool g_bDisableStaticBuffer = false; //( Plat_GetCommandLineA() ) ? ( strstr( Plat_GetCommandLineA(), "-gl_disable_static_buffer" ) != NULL ) : false;
+#endif
 
 // http://www.opengl.org/registry/specs/ARB/vertex_buffer_object.txt
 // http://www.opengl.org/registry/specs/ARB/pixel_buffer_object.txt
