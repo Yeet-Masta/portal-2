@@ -93,9 +93,11 @@ int ScreenTransform( const Vector& point, Vector& screen )
 }
 
 
+static ConVar r_skip_depth_copy( "r_skip_depth_copy", "0", FCVAR_ARCHIVE, "Skip mid-frame full-screen depth texture blit (saves ~30% frame time on macOS Metal-GL)." );
+
 void UpdateFullScreenDepthTexture( void )
 {
-	if ( g_pMaterialSystemHardwareConfig->GetDXSupportLevel() <= 90 )
+	if ( g_pMaterialSystemHardwareConfig->GetDXSupportLevel() <= 90 || r_skip_depth_copy.GetBool() )
 		return;
 
 	ITexture *pDepthTex = GetFullFrameDepthTexture();

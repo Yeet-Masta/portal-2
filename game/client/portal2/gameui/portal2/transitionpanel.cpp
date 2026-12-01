@@ -567,7 +567,16 @@ void CBaseModTransitionPanel::DrawEffect()
 	int screenWide, screenTall;
 	GetSize( screenWide, screenTall );
 	surface()->DrawSetColor( 0, 0, 0, 255 );
-	surface()->DrawFilledRect( 0, 0, screenWide, screenTall );
+	for ( int i = 0; i < m_Tiles.Count(); i++ )
+	{
+		if ( !m_Tiles[i].m_bDirty && !ui_transition_debug.GetBool() )
+			continue;
+		int x0 = (int)( m_Tiles[i].m_RectParms.m_TexCoord0.x * screenWide );
+		int y0 = (int)( m_Tiles[i].m_RectParms.m_TexCoord0.y * screenTall );
+		int x1 = (int)( m_Tiles[i].m_RectParms.m_TexCoord2.x * screenWide + 0.5f );
+		int y1 = (int)( m_Tiles[i].m_RectParms.m_TexCoord2.y * screenTall + 0.5f );
+		surface()->DrawFilledRect( x0, y0, x1, y1 );
+	}
 
 	StartPaint3D();
 
@@ -682,6 +691,10 @@ void CBaseModTransitionPanel::DrawTiles3D()
 
 	for ( int i = 0; i < m_Tiles.Count(); i++ )
 	{
+		// Skip stationary tiles so non-animating UI stays crisp native resolution underneath
+		if ( !m_Tiles[i].m_bDirty && !ui_transition_debug.GetBool() )
+			continue;
+
 		// draw the tile using the current material
 		// dirty tile's will alter as needed
 		IMaterial *pMaterial = m_pCurrentScreenMaterial;

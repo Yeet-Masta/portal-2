@@ -1093,6 +1093,9 @@ FORCEINLINE fltx4 SignedIntConvertToFltSIMD( const i32x4 &vSrcA )
 */
 FORCEINLINE i32x4 IntShiftLeftWordSIMD(const i32x4 &vSrcA, const i32x4 &vSrcB)
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vreinterpretq_f32_u32( vshlq_u32( vreinterpretq_u32_f32( vSrcA ), vreinterpretq_s32_f32( vSrcB ) ) );
+#else
 	i32x4 retval;
 	SubInt(retval, 0) = SubInt(vSrcA, 0) << SubInt(vSrcB, 0);
 	SubInt(retval, 1) = SubInt(vSrcA, 1) << SubInt(vSrcB, 1);
@@ -1101,6 +1104,7 @@ FORCEINLINE i32x4 IntShiftLeftWordSIMD(const i32x4 &vSrcA, const i32x4 &vSrcB)
 
 
 	return retval;
+#endif
 }
 
 #endif
@@ -3562,7 +3566,11 @@ FORCEINLINE fltx4 OrSIMD( const fltx4 & a, const fltx4 & b )				// a | b
 // Most efficient when you say a = SetWToZeroSIMD(a) (avoids a copy)
 FORCEINLINE fltx4 SetWToZeroSIMD( const fltx4 & a )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vsetq_lane_f32( 0.0f, a, 3 );
+#else
 	return AndSIMD( a, LoadAlignedSIMD( g_SIMD_clear_wmask ) );
+#endif
 }
 
 // for the transitional class -- load a 3-by VectorAligned and squash its w component
@@ -3590,15 +3598,23 @@ FORCEINLINE fltx4 LoadUnalignedFloatSIMD( const float *pFlt )
 /// replicate a single 32 bit integer value to all 4 components of an m128
 FORCEINLINE fltx4 ReplicateIX4( int i )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vreinterpretq_f32_s32( vdupq_n_s32( i ) );
+#else
 	fltx4 value = _mm_set_ss( * ( ( float *) &i ) );;
 	return _mm_shuffle_ps( value, value, 0);
+#endif
 }
 
 
 FORCEINLINE fltx4 ReplicateX4( float flValue )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vdupq_n_f32( flValue );
+#else
 	__m128 value = _mm_set_ss( flValue );
 	return _mm_shuffle_ps( value, value, 0 );
+#endif
 }
 
 FORCEINLINE fltx4 ReplicateX4( float * flValue )
@@ -3663,9 +3679,16 @@ FORCEINLINE fltx4 LoadOneSIMD( void )
 
 FORCEINLINE fltx4 MaskedAssign( const fltx4 & ReplacementMask, const fltx4 & NewValue, const fltx4 & OldValue )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vreinterpretq_f32_u32( vbslq_u32(
+		vreinterpretq_u32_f32( ReplacementMask ),
+		vreinterpretq_u32_f32( NewValue ),
+		vreinterpretq_u32_f32( OldValue ) ) );
+#else
 	return OrSIMD(
 		AndSIMD( ReplacementMask, NewValue ),
 		AndNotSIMD( ReplacementMask, OldValue ) );
+#endif
 }
 
 // remember, the SSE numbers its words 3 2 1 0
@@ -3675,46 +3698,78 @@ FORCEINLINE fltx4 MaskedAssign( const fltx4 & ReplacementMask, const fltx4 & New
 
 FORCEINLINE fltx4 SplatXSIMD( fltx4 const & a )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vdupq_laneq_f32( a, 0 );
+#else
 	return _mm_shuffle_ps( a, a, MM_SHUFFLE_REV( 0, 0, 0, 0 ) );
+#endif
 }
 
 FORCEINLINE fltx4 SplatYSIMD( fltx4 const &a )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vdupq_laneq_f32( a, 1 );
+#else
 	return _mm_shuffle_ps( a, a, MM_SHUFFLE_REV( 1, 1, 1, 1 ) );
+#endif
 }
 
 FORCEINLINE fltx4 SplatZSIMD( fltx4 const &a )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vdupq_laneq_f32( a, 2 );
+#else
 	return _mm_shuffle_ps( a, a, MM_SHUFFLE_REV( 2, 2, 2, 2 ) );
+#endif
 }
 
 FORCEINLINE fltx4 SplatWSIMD( fltx4 const &a )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vdupq_laneq_f32( a, 3 );
+#else
 	return _mm_shuffle_ps( a, a, MM_SHUFFLE_REV( 3, 3, 3, 3 ) );
+#endif
 }
 
 FORCEINLINE fltx4 SetXSIMD( const fltx4& a, const fltx4& x )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vcopyq_laneq_f32( a, 0, x, 0 );
+#else
 	fltx4 result = MaskedAssign( LoadAlignedSIMD( g_SIMD_ComponentMask[0] ), x, a );
 	return result;
+#endif
 }
 
 FORCEINLINE fltx4 SetYSIMD( const fltx4& a, const fltx4& y )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vcopyq_laneq_f32( a, 1, y, 1 );
+#else
 	fltx4 result = MaskedAssign( LoadAlignedSIMD( g_SIMD_ComponentMask[1] ), y, a );
 	return result;
+#endif
 }
 
 FORCEINLINE fltx4 SetZSIMD( const fltx4& a, const fltx4& z )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vcopyq_laneq_f32( a, 2, z, 2 );
+#else
 	fltx4 result = MaskedAssign( LoadAlignedSIMD( g_SIMD_ComponentMask[2] ), z, a );
 	return result;
+#endif
 }
 
 FORCEINLINE fltx4 SetWSIMD( const fltx4& a, const fltx4& w )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vcopyq_laneq_f32( a, 3, w, 3 );
+#else
 	fltx4 result = MaskedAssign( LoadAlignedSIMD( g_SIMD_ComponentMask[3] ), w, a );
 	return result;
+#endif
 }
 
 FORCEINLINE fltx4 SetComponentSIMD( const fltx4& a, int nComponent, float flValue )
@@ -3776,26 +3831,44 @@ FORCEINLINE fltx4 DivEstSIMD( const fltx4 & a, const fltx4 & b )			// Est(a/b)
 
 FORCEINLINE fltx4 MaddSIMD( const fltx4 & a, const fltx4 & b, const fltx4 & c )				// a*b + c
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vfmaq_f32( c, a, b );
+#else
 	return AddSIMD( MulSIMD(a,b), c );
+#endif
 }
 
 FORCEINLINE fltx4 MsubSIMD( const fltx4 & a, const fltx4 & b, const fltx4 & c )				// c - a*b
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vfmsq_f32( c, a, b );
+#else
 	return SubSIMD( c, MulSIMD(a,b) );
+#endif
 };
 
 FORCEINLINE fltx4 Dot3SIMD( const fltx4 &a, const fltx4 &b )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	float32x4_t m = vmulq_f32( a, b );
+	m = vsetq_lane_f32( 0.0f, m, 3 );
+	return vdupq_n_f32( vaddvq_f32( m ) );
+#else
 	fltx4 m = MulSIMD( a, b );
 	float flDot = SubFloat( m, 0 ) + SubFloat( m, 1 ) + SubFloat( m, 2 );
 	return ReplicateX4( flDot );
+#endif
 }
 
 FORCEINLINE fltx4 Dot4SIMD( const fltx4 &a, const fltx4 &b )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vdupq_n_f32( vaddvq_f32( vmulq_f32( a, b ) ) );
+#else
 	fltx4 m = MulSIMD( a, b );
 	float flDot = SubFloat( m, 0 ) + SubFloat( m, 1 ) + SubFloat( m, 2 ) + SubFloat( m, 3 );
 	return ReplicateX4( flDot );
+#endif
 }
 
 //TODO: implement as four-way Taylor series (see xbox implementation)
@@ -3861,7 +3934,11 @@ FORCEINLINE fltx4 ArcTan2SIMD( const fltx4 &a, const fltx4 &b )
 
 FORCEINLINE fltx4 NegSIMD(const fltx4 &a) // negate: -a
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vnegq_f32( a );
+#else
 	return SubSIMD(LoadZeroSIMD(),a);
+#endif
 }
 
 FORCEINLINE int TestSignSIMD( const fltx4 & a )								// mask of which floats have the high bit set
@@ -3871,12 +3948,20 @@ FORCEINLINE int TestSignSIMD( const fltx4 & a )								// mask of which floats h
 
 FORCEINLINE bool IsAnyNegative( const fltx4 & a )							// (a.x < 0) || (a.y < 0) || (a.z < 0) || (a.w < 0)
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return ( vmaxvq_u32( vreinterpretq_u32_f32( a ) ) & 0x80000000u ) != 0;
+#else
 	return (0 != TestSignSIMD( a ));
+#endif
 }
 
 FORCEINLINE bool IsAnyTrue( const fltx4 & a )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return ( vmaxvq_u32( vreinterpretq_u32_f32( a ) ) & 0x80000000u ) != 0;
+#else
 	return (0 != TestSignSIMD( a ));
+#endif
 }
 
 FORCEINLINE fltx4 CmpEqSIMD( const fltx4 & a, const fltx4 & b )				// (a==b) ? ~0:0
@@ -3907,19 +3992,31 @@ FORCEINLINE fltx4 CmpLeSIMD( const fltx4 & a, const fltx4 & b )				// (a<=b) ? ~
 // for branching when a.xyzw > b.xyzw
 FORCEINLINE bool IsAllGreaterThan( const fltx4 &a, const fltx4 &b )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vminvq_u32( vcgtq_f32( a, b ) ) != 0;
+#else
 	return	TestSignSIMD( CmpLeSIMD( a, b ) ) == 0;
+#endif
 }
 
 // for branching when a.xyzw >= b.xyzw
 FORCEINLINE bool IsAllGreaterThanOrEq( const fltx4 &a, const fltx4 &b )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vminvq_u32( vcgeq_f32( a, b ) ) != 0;
+#else
 	return	TestSignSIMD( CmpLtSIMD( a, b ) ) == 0;
+#endif
 }
 
 // For branching if all a.xyzw == b.xyzw
 FORCEINLINE bool IsAllEqual( const fltx4 & a, const fltx4 & b )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vminvq_u32( vceqq_f32( a, b ) ) != 0;
+#else
 	return	TestSignSIMD( CmpEqSIMD( a, b ) ) == 0xf;
+#endif
 }
 
 FORCEINLINE fltx4 CmpInBoundsSIMD( const fltx4 & a, const fltx4 & b )		// (a <= b && a >= -b) ? ~0 : 0
@@ -3949,13 +4046,16 @@ FORCEINLINE fltx4 MaxSIMD( const fltx4 & a, const fltx4 & b )				// max(a,b)
 // Round towards positive infinity
 FORCEINLINE fltx4 CeilSIMD( const fltx4 &a )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vrndpq_f32( a );
+#else
 	fltx4 retVal;
 	SubFloat( retVal, 0 ) = ceil( SubFloat( a, 0 ) );
 	SubFloat( retVal, 1 ) = ceil( SubFloat( a, 1 ) );
 	SubFloat( retVal, 2 ) = ceil( SubFloat( a, 2 ) );
 	SubFloat( retVal, 3 ) = ceil( SubFloat( a, 3 ) );
 	return retVal;
-
+#endif
 }
 
 fltx4 AbsSIMD( const fltx4 & x );		// To make it more coherent with the whole API (the whole SIMD API is postfixed with SIMD except a couple of methods. Well...)
@@ -3968,22 +4068,34 @@ fltx4 fabs( const fltx4 & x );
 // VMX, which has a native floor op.
 FORCEINLINE fltx4 FloorSIMD( const fltx4 &val )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vrndmq_f32( val );
+#else
 	fltx4 fl4Abs = fabs( val );
 	fltx4 ival = SubSIMD( AddSIMD( fl4Abs, Four_2ToThe23s ), Four_2ToThe23s );
 	ival = MaskedAssign( CmpGtSIMD( ival, fl4Abs ), SubSIMD( ival, Four_Ones ), ival );
 	return XorSIMD( ival, XorSIMD( val, fl4Abs ) );			// restore sign bits
+#endif
 }
 
 
 
 FORCEINLINE bool IsAnyZeros( const fltx4 & a )								// any floats are zero?
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vmaxvq_u32( vceqq_f32( a, vdupq_n_f32( 0.0f ) ) ) != 0;
+#else
 	return TestSignSIMD( CmpEqSIMD( a, Four_Zeros ) ) != 0;
+#endif
 }
 
 inline bool IsAllZeros( const fltx4 & var )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vminvq_u32( vceqq_f32( var, vdupq_n_f32( 0.0f ) ) ) != 0;
+#else
 	return TestSignSIMD( CmpEqSIMD( var, Four_Zeros ) ) == 0xF;
+#endif
 }
 
 FORCEINLINE fltx4 SqrtEstSIMD( const fltx4 & a )					// sqrt(a), more or less
@@ -4179,7 +4291,9 @@ FORCEINLINE fltx4 CompressSIMD( fltx4 const & a, fltx4 const &b )
 // using it heavily.
 FORCEINLINE fltx4 LoadAndConvertUint16SIMD( const uint16 *pInts )
 {
-#ifdef POSIX
+#if defined(__aarch64__) || defined(__arm64__)
+	return vcvtq_f32_u32( vmovl_u16( vld1_u16( pInts ) ) );
+#elif defined(POSIX)
 	fltx4 retval;
 	SubFloat( retval, 0 ) = pInts[0];
 	SubFloat( retval, 1 ) = pInts[1];
@@ -4215,12 +4329,16 @@ FORCEINLINE void ExpandSIMD( fltx4 const &a, fltx4 &fl4OutA, fltx4 &fl4OutB )
 // construct a fltx4 from four different scalars, which are assumed to be neither aligned nor contiguous
 FORCEINLINE fltx4 LoadGatherSIMD( const float &x, const float &y, const float &z, const float &w )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return (float32x4_t){ x, y, z, w };
+#else
 	// load the float into the low word of each vector register (this exploits the unaligned load op)
 	fltx4 vx = _mm_load_ss( &x );
 	fltx4 vy = _mm_load_ss( &y );
 	fltx4 vz = _mm_load_ss( &z );
 	fltx4 vw = _mm_load_ss( &w );
 	return Compress4SIMD( vx, vy, vz, vw );
+#endif
 }
 
 // CHRISG: the conversion functions all seem to operate on m64's only...
@@ -4231,12 +4349,16 @@ FORCEINLINE fltx4 LoadGatherSIMD( const float &x, const float &y, const float &z
 // fixed point conversion is done.
 FORCEINLINE fltx4 UnsignedIntConvertToFltSIMD( const u32x4 &vSrcA )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vcvtq_f32_u32( vreinterpretq_u32_f32( vSrcA ) );
+#else
 	fltx4 retval;
 	SubFloat( retval, 0 ) = ( (float) SubInt( retval, 0 ) );
 	SubFloat( retval, 1 ) = ( (float) SubInt( retval, 1 ) );
 	SubFloat( retval, 2 ) = ( (float) SubInt( retval, 2 ) );
 	SubFloat( retval, 3 ) = ( (float) SubInt( retval, 3 ) );
 	return retval;
+#endif
 }
 
 
@@ -4245,12 +4367,16 @@ FORCEINLINE fltx4 UnsignedIntConvertToFltSIMD( const u32x4 &vSrcA )
 // fixed point conversion is done.
 FORCEINLINE fltx4 SignedIntConvertToFltSIMD( const i32x4 &vSrcA )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vcvtq_f32_s32( vreinterpretq_s32_f32( vSrcA ) );
+#else
 	fltx4 retval;
 	SubFloat( retval, 0 ) = ( (float) (reinterpret_cast<const int32 *>(&vSrcA)[0]));
 	SubFloat( retval, 1 ) = ( (float) (reinterpret_cast<const int32 *>(&vSrcA)[1]));
 	SubFloat( retval, 2 ) = ( (float) (reinterpret_cast<const int32 *>(&vSrcA)[2]));
 	SubFloat( retval, 3 ) = ( (float) (reinterpret_cast<const int32 *>(&vSrcA)[3]));
 	return retval;
+#endif
 }
 
 /*
@@ -4264,6 +4390,9 @@ FORCEINLINE fltx4 SignedIntConvertToFltSIMD( const i32x4 &vSrcA )
 */
 FORCEINLINE i32x4 IntShiftLeftWordSIMD(const i32x4 &vSrcA, const i32x4 &vSrcB)
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vreinterpretq_f32_u32( vshlq_u32( vreinterpretq_u32_f32( vSrcA ), vreinterpretq_s32_f32( vSrcB ) ) );
+#else
 	i32x4 retval;
 	SubInt(retval, 0) = SubInt(vSrcA, 0) << SubInt(vSrcB, 0);
 	SubInt(retval, 1) = SubInt(vSrcA, 1) << SubInt(vSrcB, 1);
@@ -4272,6 +4401,7 @@ FORCEINLINE i32x4 IntShiftLeftWordSIMD(const i32x4 &vSrcA, const i32x4 &vSrcB)
 
 
 	return retval;
+#endif
 }
 
 
@@ -4284,6 +4414,9 @@ FORCEINLINE i32x4 IntShiftLeftWordSIMD(const i32x4 &vSrcA, const i32x4 &vSrcB)
 // like this.
 FORCEINLINE void ConvertStoreAsIntsSIMD(intx4 * RESTRICT pDest, const fltx4 &vSrc)
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	vst1q_s32( pDest->Base(), vcvtq_s32_f32( vSrc ) );
+#else
 	__m64 bottom = _mm_cvttps_pi32( vSrc );
 	__m64 top    = _mm_cvttps_pi32( _mm_movehl_ps(vSrc,vSrc) );
 
@@ -4291,6 +4424,7 @@ FORCEINLINE void ConvertStoreAsIntsSIMD(intx4 * RESTRICT pDest, const fltx4 &vSr
 	*reinterpret_cast<__m64 *>(&(*pDest)[2]) = top;
 
 	_mm_empty();
+#endif
 }
 
 
@@ -5210,7 +5344,11 @@ fltx4 NoiseSIMD( const fltx4 & x, const fltx4 & y, const fltx4 & z );
 /// calculate the absolute value of a packed single
 inline fltx4 fabs( const fltx4 & x )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vabsq_f32( x );
+#else
 	return AndSIMD( x, LoadAlignedSIMD( g_SIMD_clear_signmask ) );
+#endif
 }
 
 // Convenience version
@@ -5222,7 +5360,11 @@ inline fltx4 AbsSIMD( const fltx4 & x )
 /// negate all four components of a SIMD packed single
 inline fltx4 fnegate( const fltx4 & x )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return vnegq_f32( x );
+#else
 	return XorSIMD( x, LoadAlignedSIMD( g_SIMD_signmask ) );
+#endif
 }
 
 fltx4 Pow_FixedPoint_Exponent_SIMD( const fltx4 & x, int exponent);

@@ -823,96 +823,6 @@ void MainMenu::OnNotifyChildFocus( vgui::Panel* child )
 
 void MainMenu::OnFlyoutMenuClose( vgui::Panel* flyTo )
 {
-	if ( cl_hide_unsupported_menu.GetBool() )
-	{
-		static const char *s_UnsupportedButtons[] = {
-			"BtnCoOp",
-			"BtnPlayCommunityMaps",
-			"BtnCreateChambers",
-			"BtnEconUI",
-			"BtnPlaytestDemos",
-			"BtnStatsAndAchievements",
-			"BtnCommunity",
-			"BtnQuickMatch",
-			"BtnWorkshop",
-			"BtnStore",
-		};
-
-		// Collect all currently visible menu buttons sorted by Y to preserve original spacing
-		CUtlVector<BaseModHybridButton *> allButtons;
-		for ( int i = 0; i < GetChildCount(); ++i )
-		{
-			BaseModHybridButton *pBtn = dynamic_cast<BaseModHybridButton *>( GetChild( i ) );
-			if ( pBtn && pBtn->IsVisible() )
-			{
-				allButtons.AddToTail( pBtn );
-			}
-		}
-		// Simple insertion sort by Y coordinate
-		for ( int i = 1; i < allButtons.Count(); ++i )
-		{
-			BaseModHybridButton *pKey = allButtons[i];
-			int keyX, keyY;
-			pKey->GetPos( keyX, keyY );
-			int j = i - 1;
-			while ( j >= 0 )
-			{
-				int xj, yj;
-				allButtons[j]->GetPos( xj, yj );
-				if ( yj <= keyY ) break;
-				allButtons[j + 1] = allButtons[j];
-				--j;
-			}
-			allButtons[j + 1] = pKey;
-		}
-
-		int baseY = 0;
-		int stepY = 0;
-		if ( allButtons.Count() >= 1 )
-		{
-			int x0;
-			allButtons[0]->GetPos( x0, baseY );
-			stepY = allButtons[0]->GetTall();
-		}
-		if ( allButtons.Count() >= 2 )
-		{
-			int x1, y1;
-			allButtons[1]->GetPos( x1, y1 );
-			if ( y1 > baseY ) stepY = y1 - baseY;
-		}
-
-		// Hide unsupported buttons
-		for ( int i = 0; i < ARRAYSIZE( s_UnsupportedButtons ); ++i )
-		{
-			SetControlVisible( s_UnsupportedButtons[i], false );
-			SetControlEnabled( s_UnsupportedButtons[i], false );
-			if ( m_szPreferredControlName && !V_stricmp( m_szPreferredControlName, s_UnsupportedButtons[i] ) )
-			{
-				m_szPreferredControlName = "BtnPlaySolo";
-			}
-		}
-
-		// Reflow remaining visible buttons vertically and relink keyboard/gamepad nav
-		CUtlVector<BaseModHybridButton *> visibleButtons;
-		for ( int i = 0; i < allButtons.Count(); ++i )
-		{
-			if ( allButtons[i]->IsVisible() )
-			{
-				visibleButtons.AddToTail( allButtons[i] );
-			}
-		}
-		for ( int i = 0; i < visibleButtons.Count(); ++i )
-		{
-			int bx, by;
-			visibleButtons[i]->GetPos( bx, by );
-			visibleButtons[i]->SetPos( bx, baseY + i * stepY );
-			BaseModHybridButton *pPrev = visibleButtons[( i - 1 + visibleButtons.Count() ) % visibleButtons.Count()];
-			BaseModHybridButton *pNext = visibleButtons[( i + 1 ) % visibleButtons.Count()];
-			visibleButtons[i]->SetNavUp( pPrev );
-			visibleButtons[i]->SetNavDown( pNext );
-		}
-	}
-
 	SetFooterState();
 }
 
@@ -1118,6 +1028,7 @@ CEG_NOINLINE void MainMenu::Activate()
 			m_ActiveControl->NavigateFrom();
 		}
 		firstPanel->NavigateTo();
+		m_ActiveControl = firstPanel;
 	}
 
 #ifndef NO_STEAM
@@ -1291,6 +1202,76 @@ CEG_NOINLINE void MainMenu::ApplySchemeSettings( IScheme *pScheme )
 #endif
 
 			pFlyout->SetControlEnabled( "BtnCloud", bUsesCloud );
+		}
+	}
+
+	if ( cl_hide_unsupported_menu.GetBool() )
+	{
+		static const char *s_UnsupportedButtons[] = {
+			"BtnCoOp",
+			"BtnPlayCommunityMaps",
+			"BtnCreateChambers",
+			"BtnEconUI",
+			"BtnPlaytestDemos",
+			"BtnStatsAndAchievements",
+			"BtnCommunity",
+			"BtnQuickMatch",
+			"BtnWorkshop",
+			"BtnStore",
+		};
+
+		// Collect all currently visible menu buttons sorted by Y to preserve original spacing
+		CUtlVector<BaseModHybridButton *> allButtons;
+		for ( int i = 0; i < GetChildCount(); ++i )
+		{
+			BaseModHybridButton *pBtn = dynamic_cast<BaseModHybridButton *>( GetChild( i ) );
+			if ( pBtn && pBtn->IsVisible() )
+			{
+				allButtons.AddToTail( pBtn );
+			}
+		}
+		// Simple insertion sort by Y coordinate
+		for ( int i = 1; i < allButtons.Count(); ++i )
+		{
+			BaseModHybridButton *pKey = allButtons[i];
+			int keyX, keyY;
+			pKey->GetPos( keyX, keyY );
+			int j = i - 1;
+			while ( j >= 0 )
+			{
+				int xj, yj;
+				allButtons[j]->GetPos( xj, yj );
+				if ( yj <= keyY ) break;
+				allButtons[j + 1] = allButtons[j];
+				--j;
+			}
+			allButtons[j + 1] = pKey;
+		}
+
+		// Hide unsupported buttons
+		for ( int i = 0; i < ARRAYSIZE( s_UnsupportedButtons ); ++i )
+		{
+			SetControlVisible( s_UnsupportedButtons[i], false );
+			SetControlEnabled( s_UnsupportedButtons[i], false );
+			if ( m_szPreferredControlName && !V_stricmp( m_szPreferredControlName, s_UnsupportedButtons[i] ) )
+			{
+				m_szPreferredControlName = "BtnPlaySolo";
+			}
+		}
+
+		// Relink keyboard/gamepad navigation across the hidden buttons
+		vgui::Panel *pSolo = FindChildByName( "BtnPlaySolo" );
+		vgui::Panel *pOptions = FindChildByName( "BtnOptions" );
+		vgui::Panel *pQuit = FindChildByName( "BtnQuit" );
+		if ( pSolo && pOptions )
+		{
+			pSolo->SetNavDown( pOptions );
+			pOptions->SetNavUp( pSolo );
+		}
+		if ( pSolo && pQuit && pQuit->IsVisible() )
+		{
+			pSolo->SetNavUp( pQuit );
+			pQuit->SetNavDown( pSolo );
 		}
 	}
 

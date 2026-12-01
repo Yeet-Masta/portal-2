@@ -368,33 +368,51 @@ void Video::OnKeyCodePressed(KeyCode code)
 
 void Video::OnCommand( const char *command )
 {
-	if ( !V_stricmp( command, "#GameUI_AspectNormal" ) )
+	if ( !V_stricmp( command, "#GameUI_AspectNormal" ) ||
+	     !V_stricmp( command, "#GameUI_AspectWide16x9" ) ||
+	     !V_stricmp( command, "#GameUI_AspectWide16x10" ) ||
+	     StringHasPrefix( command, VIDEO_RESOLUTION_COMMAND_PREFIX ) )
 	{
-		m_iAspectRatio = 0;
-		m_bDirtyValues = true;
-		PrepareResolutionList();
-	}
-	else if ( !V_stricmp( command, "#GameUI_AspectWide16x9" ) )
-	{
-		m_iAspectRatio = 1;
-		m_bDirtyValues = true;
-		PrepareResolutionList();
-	}
-	else if ( !V_stricmp( command, "#GameUI_AspectWide16x10" ) )
-	{
-		m_iAspectRatio = 2;
-		m_bDirtyValues = true;
-		PrepareResolutionList();
-	}
-	else if ( StringHasPrefix( command, VIDEO_RESOLUTION_COMMAND_PREFIX ) )
-	{
-		int iCommandNumberPosition = Q_strlen( VIDEO_RESOLUTION_COMMAND_PREFIX );
-		int iResolution = clamp( command[ iCommandNumberPosition ] - '0', 0, m_nNumResolutionModes - 1 );
-
-		m_iResolutionWidth = m_nResolutionModes[ iResolution ].m_nWidth;
-		m_iResolutionHeight = m_nResolutionModes[ iResolution ].m_nHeight;
-
-		m_bDirtyValues = true;
+#ifdef OSX
+		SetupState( false );
+		GenericConfirmation *pConfirmation = static_cast< GenericConfirmation* >( CBaseModPanel::GetSingleton().OpenWindow( WT_GENERICCONFIRMATION, this, true ) );
+		if ( pConfirmation )
+		{
+			GenericConfirmation::Data_t data;
+			data.pWindowTitle = "RESOLUTION DISABLED";
+			data.pMessageText = "Changing resolution in-game is disabled on macOS because it causes a black screen / crash. Launch with -w <width> -h <height> or ./start-fullres.sh instead.";
+			data.bOkButtonEnabled = true;
+			data.bCancelButtonEnabled = false;
+			pConfirmation->SetUsageData( data );
+		}
+#else
+		if ( !V_stricmp( command, "#GameUI_AspectNormal" ) )
+		{
+			m_iAspectRatio = 0;
+			m_bDirtyValues = true;
+			PrepareResolutionList();
+		}
+		else if ( !V_stricmp( command, "#GameUI_AspectWide16x9" ) )
+		{
+			m_iAspectRatio = 1;
+			m_bDirtyValues = true;
+			PrepareResolutionList();
+		}
+		else if ( !V_stricmp( command, "#GameUI_AspectWide16x10" ) )
+		{
+			m_iAspectRatio = 2;
+			m_bDirtyValues = true;
+			PrepareResolutionList();
+		}
+		else if ( StringHasPrefix( command, VIDEO_RESOLUTION_COMMAND_PREFIX ) )
+		{
+			int iCommandNumberPosition = Q_strlen( VIDEO_RESOLUTION_COMMAND_PREFIX );
+			int iResolution = clamp( command[ iCommandNumberPosition ] - '0', 0, m_nNumResolutionModes - 1 );
+			m_iResolutionWidth = m_nResolutionModes[ iResolution ].m_nWidth;
+			m_iResolutionHeight = m_nResolutionModes[ iResolution ].m_nHeight;
+			m_bDirtyValues = true;
+		}
+#endif
 	}
 	else if ( !V_stricmp( command, "#GameUI_Windowed" ) )
 	{
@@ -412,10 +430,28 @@ void Video::OnCommand( const char *command )
 	}
 	else if ( !V_stricmp( command, "#GameUI_Fullscreen" ) )
 	{
+#ifdef OSX
+		// Runtime fullscreen switching causes a black screen / crash on macOS.
+		if ( m_drpDisplayMode )
+		{
+			m_drpDisplayMode->SetCurrentSelection( m_bNoBorder ? "#L4D360UI_VideoOptions_Windowed_NoBorder" : "#GameUI_Windowed" );
+		}
+		GenericConfirmation *pConfirmation = static_cast< GenericConfirmation* >( CBaseModPanel::GetSingleton().OpenWindow( WT_GENERICCONFIRMATION, this, true ) );
+		if ( pConfirmation )
+		{
+			GenericConfirmation::Data_t data;
+			data.pWindowTitle = "FULLSCREEN DISABLED";
+			data.pMessageText = "Switching to fullscreen in-game is disabled on macOS because it causes a black screen / crash. Launch with ./start-fullres.sh or -fullscreen instead.";
+			data.bOkButtonEnabled = true;
+			data.bCancelButtonEnabled = false;
+			pConfirmation->SetUsageData( data );
+		}
+#else
 		m_bWindowed = false;
 		m_bNoBorder = false;
 		m_bDirtyValues = true;
 		PrepareResolutionList();
+#endif
 	}
 	else if ( !V_stricmp( command, "ShowAdvanced" ) )
 	{

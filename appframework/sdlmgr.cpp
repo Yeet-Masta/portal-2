@@ -663,6 +663,9 @@ bool CSDLMgr::CreateHiddenGameWindow( const char *pTitle, bool bWindowed, int wi
 	int x = SDL_WINDOWPOS_CENTERED;
 	int y = SDL_WINDOWPOS_CENTERED;
 	int flags = SDL_WINDOW_HIDDEN;
+#ifdef OSX
+	flags |= SDL_WINDOW_RESIZABLE;
+#endif
 #if defined( DX_TO_GL_ABSTRACTION )
 	flags |= SDL_WINDOW_OPENGL;
 #endif
@@ -1002,7 +1005,22 @@ void CSDLMgr::ShowPixels( CShowPixelsParams *params )
 	tmZone( TELEMETRY_LEVEL0, TMZF_NONE, __FUNCTION__ );
 
 	if (params->m_onlySyncView)
+	{
+#ifdef OSX
+		int drawW = 0, drawH = 0;
+		SDL_GL_GetDrawableSize( m_Window, &drawW, &drawH );
+		if ( ( drawW != m_WindowWidth || drawH != m_WindowHeight ) && drawW > 0 && drawH > 0 )
+		{
+			m_WindowWidth = drawW;
+			m_WindowHeight = drawH;
+			if ( m_GLContext )
+			{
+				SDL_GL_MakeCurrent( m_Window, m_GLContext );
+			}
+		}
+#endif
 		return;
+	}
 
 	int swapInterval	= 0;
 	int swapLimit		= 0;
@@ -1084,7 +1102,20 @@ void CSDLMgr::ShowPixels( CShowPixelsParams *params )
 			int dstxmax = 0;
 			int dstymax = 0;
 
-			SDL_GetWindowSize(m_Window, &dstxmax, &dstymax);
+			SDL_GL_GetDrawableSize(m_Window, &dstxmax, &dstymax);
+			if ( dstxmax <= 0 || dstymax <= 0 )
+			{
+				SDL_GetWindowSize(m_Window, &dstxmax, &dstymax);
+			}
+			if ( ( dstxmax != m_WindowWidth || dstymax != m_WindowHeight ) && dstxmax > 0 && dstymax > 0 )
+			{
+				m_WindowWidth = dstxmax;
+				m_WindowHeight = dstymax;
+				if ( m_GLContext )
+				{
+					SDL_GL_MakeCurrent( m_Window, m_GLContext );
+				}
+			}
 			if (gl_blit_halfx.GetInt())
 			{
 				// blit right half
@@ -1237,7 +1268,9 @@ void CSDLMgr::SetWindowFullScreen( bool bFullScreen, int nWidth, int nHeight )
 			SDL_GetDesktopDisplayMode( 0, &mode );
 		}
 
+#ifndef OSX
 		mode.format = (Uint32)SDL_PIXELFORMAT_RGBX8888;
+#endif
 
 		m_flMouseXScale = ( float )nWidth / ( float )mode.w;
 		m_flMouseYScale = ( float )nHeight / ( float )mode.h;
@@ -1297,6 +1330,32 @@ void CSDLMgr::SetWindowFullScreen( bool bFullScreen, int nWidth, int nHeight )
 		SDL_SetWindowFullscreen( m_Window, bFullScreen ? iFullscreenMode : SDL_FALSE );
 
 		m_bFullScreen = bFullScreen;
+
+#ifdef OSX
+		// Re-bind the OpenGL context and refresh viewport/swap state after macOS Cocoa
+		// transitions the NSWindow into/out of a Fullscreen Space (prevents black screen).
+		SDL_PumpEvents();
+		int drawW = nWidth, drawH = nHeight;
+		SDL_GL_GetDrawableSize( m_Window, &drawW, &drawH );
+		if ( drawW > 0 && drawH > 0 )
+		{
+			m_WindowWidth = drawW;
+			m_WindowHeight = drawH;
+		}
+		if ( m_GLContext )
+		{
+			SDL_GL_MakeCurrent( m_Window, m_GLContext );
+#if defined( DX_TO_GL_ABSTRACTION )
+			if ( gGL )
+			{
+				gGL->glViewport( 0, 0, (GLsizei)m_WindowWidth, (GLsizei)m_WindowHeight );
+				gGL->glScissor( 0, 0, (GLsizei)m_WindowWidth, (GLsizei)m_WindowHeight );
+			}
+#endif
+		}
+		m_lastKnownSwapInterval = -1;
+		m_lastKnownSwapLimit = -1;
+#endif
 	}
 }
 
@@ -1673,13 +1732,26 @@ void CSDLMgr::PumpWindowsMessageLoop()
 				{
 					case SDL_WINDOWEVENT_EXPOSED:
 					{
-						/*if ( ev.xexpose.count > 0 )
-							break; // multiple expose events queued
-						EVENT_LOG( "Got event Expose\n" );
-						int iPanel = m_mapWindowToVPanel.Find( ev.xexpose.window );
-						if ( iPanel != m_mapWindowToVPanel.InvalidIndex() )
-							drawVGUI( m_pXDisplay, ev.xexpose.window, m_mapWindowToVPanel[ iPanel ], m_GLContext );
-						m_mapSentInvalidate.RemoveAll();*/
+						break;
+					}
+					case SDL_WINDOWEVENT_RESIZED:
+					case SDL_WINDOWEVENT_SIZE_CHANGED:
+					{
+#ifdef OSX
+						int drawW = 0, drawH = 0;
+						SDL_GL_GetDrawableSize( m_Window, &drawW, &drawH );
+						if ( drawW > 0 && drawH > 0 )
+						{
+							m_WindowWidth = drawW;
+							m_WindowHeight = drawH;
+						}
+						if ( m_GLContext )
+						{
+							SDL_GL_MakeCurrent( m_Window, m_GLContext );
+						}
+						m_lastKnownSwapInterval = -1;
+						m_lastKnownSwapLimit = -1;
+#endif
 						break;
 					}
 					case SDL_WINDOWEVENT_FOCUS_GAINED:
@@ -1885,8 +1957,12 @@ void CSDLMgr::DisplayedSize( uint &width, uint &height )
 {
 	SDLAPP_FUNC;
 
-	int w, h;
-	SDL_GetWindowSize(m_Window, &w, &h);
+	int w = 0, h = 0;
+	SDL_GL_GetDrawableSize(m_Window, &w, &h);
+	if ( w <= 0 || h <= 0 )
+	{
+		SDL_GetWindowSize(m_Window, &w, &h);
+	}
 	width = (uint) w;
 	height = (uint) h;
 }

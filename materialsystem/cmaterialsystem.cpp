@@ -1172,9 +1172,8 @@ bool CMaterialSystem::AllowThreading( bool bAllow, int nServiceThread )
 {
 	bool bOldAllow = m_bAllowQueuedRendering;
 
-	if (IsOSX())
+	if ( false ) // Unlocked queued multithreaded rendering on Apple Silicon macOS (use mat_queue_mode 0 to disable)
 	{
-		// for the time being, keep OS X in MATERIAL_SINGLE_THREADED mode
 		m_bAllowQueuedRendering = bOldAllow = false;
 	}
 	else
@@ -3696,12 +3695,12 @@ void CMaterialSystem::EndFrame( void )
 
 			CMatQueuedRenderContext *pPrevContext = &m_QueuedRenderContexts[m_iCurQueuedContext];
 
-#ifndef LINUX
+#ifndef DX_TO_GL_ABSTRACTION
 			m_QueuedRenderContexts[m_iCurQueuedContext].GetCallQueueInternal()->QueueCall( g_pShaderAPI, &IShaderAPI::ReleaseThreadOwnership );
 #endif
 			m_iCurQueuedContext = ( ( m_iCurQueuedContext + 1 ) % ARRAYSIZE( m_QueuedRenderContexts) );
 			m_QueuedRenderContexts[m_iCurQueuedContext].BeginQueue( pPrevContext );
-#ifndef LINUX
+#ifndef DX_TO_GL_ABSTRACTION
 			m_QueuedRenderContexts[m_iCurQueuedContext].GetCallQueueInternal()->QueueCall( g_pShaderAPI, &IShaderAPI::AcquireThreadOwnership );
 #endif
 			m_pRenderContext =  &m_QueuedRenderContexts[m_iCurQueuedContext];

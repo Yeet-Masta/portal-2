@@ -59,15 +59,24 @@
 // and sometimes the compiler simply refuses to inline them for some reason
 FORCEINLINE float FastSqrt( float x )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	return sqrtf( x );
+#else
 	__m128 root = _mm_sqrt_ss( _mm_load_ss( &x ) );
 	return *( reinterpret_cast<float *>( &root ) );
+#endif
 }
 
 FORCEINLINE float FastRSqrtFast( float x )
 {
+#if defined(__aarch64__) || defined(__arm64__)
+	float e = vrsqrtes_f32( x );
+	return e * vrsqrtss_f32( x * e, e );
+#else
 	// use intrinsics
 	__m128 rroot = _mm_rsqrt_ss( _mm_load_ss( &x ) );
 	return *( reinterpret_cast<float *>( &rroot ) );
+#endif
 }
 // Single iteration NewtonRaphson reciprocal square root:
 // 0.5 * rsqrtps * (3 - x * rsqrtps(x) * rsqrtps(x)) 	

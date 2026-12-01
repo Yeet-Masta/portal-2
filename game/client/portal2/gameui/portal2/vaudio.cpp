@@ -85,6 +85,7 @@ void Audio::Activate()
 {
 	BaseClass::Activate();
 	UpdatePttBinding();
+
 	UpdateFooter( true );
 }
 
@@ -706,5 +707,52 @@ void Audio::ApplySchemeSettings( vgui::IScheme *pScheme )
 	}
 
 	UpdatePttBinding();
+
+	ConVarRef cl_hide_unsupported_menu( "cl_hide_unsupported_menu" );
+	if ( cl_hide_unsupported_menu.IsValid() && cl_hide_unsupported_menu.GetBool() )
+	{
+		static const char *s_UnsupportedAudio[] = {
+			"DrpVoiceCommunication",
+			"DrpVoicePTT",
+			"BtnSetupMicrophone",
+			"DrpPuzzlemakerSounds",
+		};
+		for ( int i = 0; i < ARRAYSIZE( s_UnsupportedAudio ); ++i )
+		{
+			SetControlVisible( s_UnsupportedAudio[i], false );
+			SetControlEnabled( s_UnsupportedAudio[i], false );
+		}
+		// Relink vertical nav among remaining visible sliders/buttons
+		CUtlVector<vgui::Panel *> vis;
+		for ( int i = 0; i < GetChildCount(); ++i )
+		{
+			vgui::Panel *pChild = GetChild( i );
+			if ( pChild && pChild->IsVisible() && pChild->IsEnabled() &&
+			     ( dynamic_cast<BaseModHybridButton *>( pChild ) || dynamic_cast<SliderControl *>( pChild ) ) )
+			{
+				vis.AddToTail( pChild );
+			}
+		}
+		for ( int i = 1; i < vis.Count(); ++i )
+		{
+			vgui::Panel *pKey = vis[i];
+			int kx, ky; pKey->GetPos( kx, ky );
+			int j = i - 1;
+			while ( j >= 0 )
+			{
+				int xj, yj; vis[j]->GetPos( xj, yj );
+				if ( yj <= ky ) break;
+				vis[j + 1] = vis[j];
+				--j;
+			}
+			vis[j + 1] = pKey;
+		}
+		for ( int i = 0; i < vis.Count(); ++i )
+		{
+			vis[i]->SetNavUp( vis[( i - 1 + vis.Count() ) % vis.Count()] );
+			vis[i]->SetNavDown( vis[( i + 1 ) % vis.Count()] );
+		}
+	}
+
 	UpdateFooter( true );
 }

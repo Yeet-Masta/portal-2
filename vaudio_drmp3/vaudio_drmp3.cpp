@@ -182,4 +182,5 @@ public:
 	}
 };
 
-EXPOSE_SINGLE_INTERFACE( CVAudioDrMP3, IVAudio, VAUDIO_INTERFACE_VERSION );
+// S_Shutdown() calls `delete vaudio`, so expose a heap-allocated instance via EXPOSE_INTERFACE.
+EXPOSE_INTERFACE( CVAudioDrMP3, IVAudio, VAUDIO_INTERFACE_VERSION );

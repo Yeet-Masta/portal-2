@@ -1421,6 +1421,8 @@ inline int Floor2Int( float a )
       fistp  RetVal				// Store floored and converted (to int) result
       fldcw  CtrlwdHolder		// Restore control word
    }
+#elif defined(__aarch64__) || defined(__arm64__)
+	RetVal = static_cast<int>( floorf( a ) );
 #else
 	RetVal = static_cast<int>( floor(a) );
 #endif
