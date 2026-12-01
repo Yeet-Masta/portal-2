@@ -15,6 +15,7 @@ Surprisingly, a lot of the game is genuinely playable natively on Apple Silicon 
   - Walking/shooting through portals
 - **Choreographed scenes (`scenes.image`)** fixed for 64-bit (`CRC32_t` stride bug), so dialogue, subtitles, and scripted sequences (Wheatley, GLaDOS wakeup, etc.) actually play.
 - **Native 2560x1600 Retina fullscreen** support + FPS counter (`cl_showfps 2`).
+- **Chapter 1** Maybe more works? its mostly testing that needs to be done for the rest of the game.
 
 ## Known Limitations / Quirks
 
