@@ -22,7 +22,7 @@ echo "FPS counter enabled (cl_showfps 2, vsync off, uncapped)"
 PORTAL2_NO_ALERTS=1 ./portal2_osx \
   -game portal2 \
   -fullscreen -w 2560 -h 1600 \
-  -novid -nosound -condebug -glmdisablemtgl \
+  -novid -condebug -glmdisablemtgl \
   "${EXTRA_ARGS[@]}" > "$ROOT_DIR/build_macos/p2run.log" 2>&1
 EXIT_CODE=$?
 echo "Portal 2 exited with code $EXIT_CODE"

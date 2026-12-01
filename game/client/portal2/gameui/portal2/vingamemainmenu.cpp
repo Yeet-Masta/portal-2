@@ -36,6 +36,13 @@
 
 #include "gameui_util.h"
 #include "inputsystem/iinputsystem.h"
+#include "tier0/icommandline.h"
+#include "c_baseplayer.h"
+#ifdef OSX
+#include <sys/sysctl.h>
+#include <spawn.h>
+extern char **environ;
+#endif
 
 #ifdef PORTAL2_PUZZLEMAKER
 
@@ -53,6 +60,134 @@ extern class IMatchSystem *matchsystem;
 extern IVEngineClient *engine;
 
 extern void ExitPuzzleMaker();
+
+static ConVar cl_show_github_issue_button( "cl_show_github_issue_button", "1", FCVAR_ARCHIVE, "Show Report Bug (GitHub) button in the in-game pause menu." );
+
+static void UrlEncodeAppend( CUtlString &out, const char *pStr )
+{
+	if ( !pStr ) return;
+	char buf[4];
+	for ( const unsigned char *p = (const unsigned char *)pStr; *p; ++p )
+	{
+		unsigned char c = *p;
+		if ( ( c >= 'A' && c <= 'Z' ) || ( c >= 'a' && c <= 'z' ) ||
+		     ( c >= '0' && c <= '9' ) || c == '-' || c == '_' || c == '.' || c == '~' )
+		{
+			buf[0] = (char)c;
+			buf[1] = '\0';
+			out += buf;
+		}
+		else
+		{
+			V_snprintf( buf, sizeof( buf ), "%%%02X", c );
+			out += buf;
+		}
+	}
+}
+
+static void OpenGitHubBugReport()
+{
+	const char *pszMap = ( engine && engine->GetLevelName() && engine->GetLevelName()[0] ) ? engine->GetLevelName() : "unknown";
+
+	// Player position
+	char szPos[128] = "n/a";
+	C_BasePlayer *pPlayer = C_BasePlayer::GetLocalPlayer();
+	if ( pPlayer )
+	{
+		Vector pos = pPlayer->GetAbsOrigin();
+		QAngle ang = pPlayer->GetAbsAngles();
+		V_snprintf( szPos, sizeof( szPos ), "setpos %.1f %.1f %.1f; setang %.1f %.1f %.1f",
+			pos.x, pos.y, pos.z, ang.x, ang.y, ang.z );
+	}
+
+	// FPS / frametime
+	float flFrameTime = ( gpGlobals && gpGlobals->absoluteframetime > 0.0f ) ? gpGlobals->absoluteframetime : 0.0f;
+	float flFps = ( flFrameTime > 0.0f ) ? ( 1.0f / flFrameTime ) : 0.0f;
+	float flFrameMs = flFrameTime * 1000.0f;
+
+	// System specs (macOS)
+	char szModel[128] = "unknown";
+	char szCpu[128] = "unknown";
+	char szOsVer[64] = "unknown";
+	char szOsBuild[64] = "unknown";
+	int nCpus = 0;
+	uint64 nMemBytes = 0;
+#ifdef OSX
+	size_t len;
+	len = sizeof( szModel ); sysctlbyname( "hw.model", szModel, &len, NULL, 0 );
+	len = sizeof( szCpu ); sysctlbyname( "machdep.cpu.brand_string", szCpu, &len, NULL, 0 );
+	len = sizeof( szOsVer ); sysctlbyname( "kern.osproductversion", szOsVer, &len, NULL, 0 );
+	len = sizeof( szOsBuild ); sysctlbyname( "kern.osversion", szOsBuild, &len, NULL, 0 );
+	len = sizeof( nCpus ); sysctlbyname( "hw.ncpu", &nCpus, &len, NULL, 0 );
+	len = sizeof( nMemBytes ); sysctlbyname( "hw.memsize", &nMemBytes, &len, NULL, 0 );
+#endif
+	double dMemGB = (double)nMemBytes / ( 1024.0 * 1024.0 * 1024.0 );
+
+	// Graphics settings & GPU
+	const MaterialSystem_Config_t &cfg = materials->GetCurrentConfigForVideoCard();
+	MaterialAdapterInfo_t adapterInfo;
+	memset( &adapterInfo, 0, sizeof( adapterInfo ) );
+	materials->GetDisplayAdapterInfo( materials->GetCurrentAdapter(), adapterInfo );
+
+	ConVarRef mat_picmip( "mat_picmip" );
+	ConVarRef mat_dxlevel( "mat_dxlevel" );
+	ConVarRef fps_max( "fps_max" );
+	ConVarRef r_shadowrendertotexture( "r_shadowrendertotexture" );
+
+	const char *pszCmdLine = CommandLine() ? CommandLine()->GetCmdLine() : "";
+
+	CUtlString title;
+	title.Format( "[macOS ARM64] Bug on %s", pszMap );
+
+	CUtlString body;
+	body.Format(
+		"### Description\n"
+		"<!-- Describe the bug and steps to reproduce -->\n\n"
+		"### Session Info\n"
+		"- **Map:** `%s`\n"
+		"- **Position:** `%s`\n"
+		"- **FPS:** `%.1f fps` (`%.2f ms`, `fps_max %s`)\n\n"
+		"### System Specs\n"
+		"- **Mac Model:** `%s`\n"
+		"- **CPU:** `%s` (%d cores)\n"
+		"- **RAM:** `%.1f GB`\n"
+		"- **GPU:** `%s`\n"
+		"- **macOS:** `%s (%s)`\n\n"
+		"### Graphics Settings\n"
+		"- **Resolution:** `%dx%d` (%s)\n"
+		"- **VSync:** `%s`\n"
+		"- **MSAA:** `%dx` | **Aniso:** `%dx` | **mat_picmip:** `%s` | **dxlevel:** `%s` | **Shadows:** `%s`\n\n"
+		"### Launch Args\n"
+		"```\n%s\n```\n",
+		pszMap,
+		szPos,
+		flFps, flFrameMs, fps_max.IsValid() ? fps_max.GetString() : "n/a",
+		szModel,
+		szCpu, nCpus,
+		dMemGB,
+		adapterInfo.m_pDriverName[0] ? adapterInfo.m_pDriverName : "unknown",
+		szOsVer, szOsBuild,
+		cfg.m_VideoMode.m_Width, cfg.m_VideoMode.m_Height, cfg.Windowed() ? "Windowed" : "Fullscreen",
+		cfg.WaitForVSync() ? "On" : "Off",
+		cfg.m_nAASamples, cfg.m_nForceAnisotropicLevel,
+		mat_picmip.IsValid() ? mat_picmip.GetString() : "n/a",
+		mat_dxlevel.IsValid() ? mat_dxlevel.GetString() : "n/a",
+		r_shadowrendertotexture.IsValid() ? r_shadowrendertotexture.GetString() : "n/a",
+		pszCmdLine
+	);
+
+	CUtlString url = "https://github.com/siemvk/portal-2/issues/new?title=";
+	UrlEncodeAppend( url, title.Get() );
+	url += "&body=";
+	UrlEncodeAppend( url, body.Get() );
+
+	Msg( "[GitHub Issue] Opening browser: %s\n", url.Get() );
+#ifdef OSX
+	pid_t pid = 0;
+	char *argv[] = { (char *)"/usr/bin/open", (char *)url.Get(), NULL };
+	posix_spawn( &pid, "/usr/bin/open", NULL, NULL, argv, environ );
+#endif
+}
 extern ConVar cm_community_debug_spew;
 extern Color rgbaCommunityDebug;
 
@@ -646,7 +781,13 @@ void InGameMainMenu::OnCommand( const char *command )
 
 	GAMEUI_ACTIVE_SPLITSCREEN_PLAYER_GUARD( iUserSlot );
 
-	if ( !V_stricmp( command, "ReturnToGame" ) )
+	if ( !V_stricmp( command, "ReportGitHubIssue" ) )
+	{
+		OpenGitHubBugReport();
+		SetGameUIActiveSplitScreenPlayerSlot( iOldSlot );
+		return;
+	}
+	else if ( !V_stricmp( command, "ReturnToGame" ) )
 	{
 		engine->ExecuteClientCmd( "gameui_hide" );
 		SetGameUIActiveSplitScreenPlayerSlot( iOldSlot );
@@ -1651,6 +1792,82 @@ void InGameMainMenu::UpdateSaveState()
 void InGameMainMenu::ApplySchemeSettings( IScheme *pScheme )
 {
 	BaseClass::ApplySchemeSettings( pScheme );
+
+	BaseModHybridButton *pBugBtn = dynamic_cast<BaseModHybridButton *>( FindChildByName( "BtnReportBug" ) );
+	if ( cl_show_github_issue_button.GetBool() )
+	{
+		// Collect existing visible buttons sorted by Y before adding/positioning ours
+		CUtlVector<BaseModHybridButton *> buttons;
+		for ( int i = 0; i < GetChildCount(); ++i )
+		{
+			BaseModHybridButton *pBtn = dynamic_cast<BaseModHybridButton *>( GetChild( i ) );
+			if ( pBtn && pBtn != pBugBtn && pBtn->IsVisible() )
+			{
+				buttons.AddToTail( pBtn );
+			}
+		}
+		for ( int i = 1; i < buttons.Count(); ++i )
+		{
+			BaseModHybridButton *pKey = buttons[i];
+			int kx, ky; pKey->GetPos( kx, ky );
+			int j = i - 1;
+			while ( j >= 0 )
+			{
+				int xj, yj; buttons[j]->GetPos( xj, yj );
+				if ( yj <= ky ) break;
+				buttons[j + 1] = buttons[j];
+				--j;
+			}
+			buttons[j + 1] = pKey;
+		}
+
+		if ( !pBugBtn )
+		{
+			pBugBtn = new BaseModHybridButton( this, "BtnReportBug", "REPORT BUG (GITHUB)", this, "ReportGitHubIssue" );
+			pBugBtn->SetScheme( GetScheme() );
+			pBugBtn->SetProportional( IsProportional() );
+			KeyValues *kv = new KeyValues( "BtnReportBug" );
+			kv->SetString( "Style", "DefaultButton" );
+			kv->SetString( "ActivationType", "1" );
+			kv->SetString( "textAlignment", "west" );
+			kv->SetInt( "paintbackground", 0 );
+			kv->SetInt( "paintborder", 0 );
+			pBugBtn->ApplySettings( kv );
+			kv->deleteThis();
+			pBugBtn->SetPaintBackgroundEnabled( false );
+			pBugBtn->SetPaintBorderEnabled( false );
+			pBugBtn->InvalidateLayout( false, true );
+		}
+
+		pBugBtn->SetVisible( true );
+		pBugBtn->SetEnabled( true );
+
+		if ( buttons.Count() >= 1 )
+		{
+			BaseModHybridButton *pFirst = buttons[0];
+			BaseModHybridButton *pLast = buttons[buttons.Count() - 1];
+			int lx, ly, lw, lh;
+			pLast->GetBounds( lx, ly, lw, lh );
+			int stepY = lh;
+			if ( buttons.Count() >= 2 )
+			{
+				int x0, y0, x1, y1;
+				buttons[0]->GetPos( x0, y0 );
+				buttons[1]->GetPos( x1, y1 );
+				if ( y1 > y0 ) stepY = y1 - y0;
+			}
+			pBugBtn->SetBounds( lx, ly + stepY, lw, lh );
+			pLast->SetNavDown( pBugBtn );
+			pBugBtn->SetNavUp( pLast );
+			pBugBtn->SetNavDown( pFirst );
+			pFirst->SetNavUp( pBugBtn );
+		}
+	}
+	else if ( pBugBtn )
+	{
+		pBugBtn->SetVisible( false );
+		pBugBtn->SetEnabled( false );
+	}
 
 	bool bNeedsAvatar = m_pResourceLoadConditions->GetInt( "?online", 0 ) != 0;
 	if ( bNeedsAvatar )

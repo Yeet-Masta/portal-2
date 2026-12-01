@@ -892,6 +892,13 @@ TARGETS = {
         "output": BIN_DIR / "soundemittersystem.dylib",
         "libs": ["tier0", "vstdlib", "tier1", "tier2", "interfaces"],
     },
+    "vaudio_miles": {
+        "type": "dylib",
+        "output": BIN_DIR / "vaudio_miles.dylib",
+        "extra_files": ["vaudio_drmp3/vaudio_drmp3.cpp"],
+        "includes": ["thirdparty/dr_mp3"],
+        "libs": ["tier0", "vstdlib", "tier1"],
+    },
     "scenefilecache": {
         "type": "dylib",
         "vpc": "scenefilecache/scenefilecache.vpc",
