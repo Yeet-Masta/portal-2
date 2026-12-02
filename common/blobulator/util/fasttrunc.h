@@ -95,10 +95,12 @@ return i;
 // X360TBD: 360 asm implementations?
 
 // TODO (ilya): Verify that these work. Are there faster versions?
+#if !defined( __GNUC__ ) // C++11 <cmath> already has float round()
 inline int round(float a)
 {
 	return (int)(a + 0.5f);
 }
+#endif
 inline int Trunc2(double a) 
 {
 	return (int)a;
@@ -108,10 +110,12 @@ inline int Trunc3( float x )
 	return (int)x;
 }
 #define round_down trunc
+#if !defined( __GNUC__ ) // C++11 <cmath> already has float trunc()
 inline int trunc( float x ) 
 {
 	return (int)x;
 }
+#endif
 inline int round_up( float x ) 
 {
 	return (int)(x + 1.0f);

@@ -389,8 +389,8 @@ namespace Blobulator
 			// Make sure that there is no consequence, and that if these fields are updated by the SPU they have to stay local to the SPU.
 			int GetSizeToDmaOut() const
 			{
-				int nEnd = (int)&m_nNumberOfParticles;
-				int nStart = (int)this;
+				int nEnd = (int)( (const char *)&m_nNumberOfParticles - (const char *)this ); // 64-bit: byte offset, not truncated pointers
+				int nStart = 0;
 				int nSize = ALIGN_VALUE(nEnd - nStart, 16);
 				return nSize;
 			}

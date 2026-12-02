@@ -1452,7 +1452,9 @@ namespace Blobulator
 
 		} ALIGN16_POST;
 
+#ifndef PLATFORM_64BITS // unit-test layout assumes 4-byte pointers
 		BLOB_COMPILE_TIME_ASSERT((sizeof(CSoftwareCacheUnitTest) % 32) == 0);
+#endif
 	}
 }
 

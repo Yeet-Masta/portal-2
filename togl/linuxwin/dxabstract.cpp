@@ -1845,7 +1845,7 @@ HRESULT IDirect3DQuery9::GetData(void* pData,DWORD dwSize,DWORD dwGetDataFlags)
 	GL_BATCH_PERF_CALL_TIMER;
 	Assert( m_device->m_nValidMarker == D3D_DEVICE_VALID_MARKER );
 	HRESULT	result = S_FALSE ;
-	DWORD nCurThreadId = ThreadGetCurrentId();
+	ThreadId_t nCurThreadId = ThreadGetCurrentId(); // 64-bit: full thread id
 
 	// Make sure calling thread owns the GL context.
 	Assert( m_ctx->m_nCurOwnerThreadId == nCurThreadId );

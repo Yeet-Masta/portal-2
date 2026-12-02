@@ -300,7 +300,7 @@ void LightweightRenderer::DrawDebugInfo(IVDebugOverlay & debugOverlay, int nDebu
 
 int LightweightRenderer::GetDebugId() const
 {
-	return (int)(this) & 0xffff;
+	return (int)( (uintp)(this) & 0xffff ); // 64-bit: pointer-sized cast
 }
 
 void LightweightRenderer::RecalculateConstants() const

@@ -35,6 +35,15 @@ SDL2_MINGW_VER = "2.30.9"
 SDL2_MINGW_URL = f"https://github.com/libsdl-org/SDL/releases/download/release-{SDL2_MINGW_VER}/SDL2-devel-{SDL2_MINGW_VER}-mingw.tar.gz"
 SDL2_MINGW_DIR = DEPS_DIR / f"SDL2-{SDL2_MINGW_VER}" / "x86_64-w64-mingw32"
 
+# ResponseRules runtime (rule parser/matcher). Retail Portal 2 links a prebuilt
+# Windows-only .lib; Mapbase ships the Source SDK-licensed source of the same
+# runtime (from the Alien Swarm SDK). We compile it against this tree's headers.
+RR_DIR = ROOT / "thirdparty" / "mapbase-rr"
+RR_REPO = "https://github.com/mapbase-source/source-sdk-2013"
+RR_COMMIT = "757d6d80cc48df680373f81fd09c7e96a9c6e2cb"
+RR_SUBDIR = "sp/src/responserules/runtime"
+RR_PATCH = ROOT / "thirdparty" / "patches" / "responserules-runtime-portal2.patch"
+
 JOLT_DIR = ROOT / "thirdparty" / "vphysics-jolt"
 JOLT_REPO = "https://github.com/misyltoad/VPhysics-Jolt"
 JOLT_COMMIT = "4c9016b0426ec5272e7b7b5e16ec7977bae22a9d"
@@ -216,6 +225,26 @@ def ensure_windows_deps():
     with tarfile.open(tgz) as tf:
         tf.extractall(DEPS_DIR, filter="data")
     tgz.unlink()
+
+
+def ensure_responserules():
+    """Sparse-clone the Mapbase ResponseRules runtime at a pinned commit and patch it."""
+    if not (RR_DIR / RR_SUBDIR).is_dir():
+        print(f"Fetching ResponseRules runtime from {RR_REPO} ...")
+        subprocess.check_call(["git", "clone", "--filter=blob:none", "--no-checkout", RR_REPO, str(RR_DIR)])
+        subprocess.check_call(["git", "-C", str(RR_DIR), "sparse-checkout", "set", "--no-cone", RR_SUBDIR])
+        subprocess.check_call(["git", "-C", str(RR_DIR), "checkout", RR_COMMIT])
+    if RR_PATCH.exists() and RR_PATCH.stat().st_size:
+        rc = subprocess.run(["git", "-C", str(RR_DIR), "apply", "--reverse", "--check", str(RR_PATCH)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+        if rc != 0:
+            print("Applying thirdparty/patches/responserules-runtime-portal2.patch ...")
+            subprocess.check_call(["git", "-C", str(RR_DIR), "apply", str(RR_PATCH)])
+
+
+def rr_sources():
+    d = RR_DIR / RR_SUBDIR
+    return sorted(str(p.relative_to(ROOT)) for p in d.glob("*.cpp") if p.name != "stdafx.cpp") if d.is_dir() else []
 
 
 def ensure_jolt():
@@ -818,7 +847,11 @@ def make_targets():
         "matsys_controls": {"type": "static", "vpc": "vgui2/matsys_controls/matsys_controls.vpc", "out": ("lib", "matsys_controls")},
         "meshutils": {"type": "static", "vpc": "meshutils/meshutils.vpc", "out": ("lib", "meshutils")},
         "raytrace": {"type": "static", "vpc": "raytrace/raytrace.vpc", "out": ("lib", "raytrace"), "includes": ["utils/common"]},
-        "blobulator": {"type": "static", "out": ("lib", "blobulator"), "extra_files": [S("blobulator_stub.cpp")], "includes": ["common"]},
+        "blobulator": {
+            "type": "static", "vpc": "blobulator/blobulator.vpc", "out": ("lib", "blobulator"),
+            "includes": ["common", "common/blobulator", "blobulator"],
+            "cflags": ["-include", str(ROOT / "public/tier0/platform.h")],  # sources assume a PCH
+        },
         "togl": {
             "type": "dylib", "out": ("bin", "togl", True),
             "defines": ["TOGL_DLL_EXPORT"],
@@ -952,6 +985,11 @@ def make_targets():
             "sys_libs": ["z", "bz2", "curl"],
             "linux": {"sys_libs": ["uuid"]},
         },
+        "responserules": {
+            "type": "static", "out": ("lib", "responserules"), "extra_files": rr_sources(),
+            "includes": ["common/responserules", "game/shared", "public/responserules"],
+            "defines": ["RR_RUNTIME"],
+        },
         "matchmakingbase": {
             "type": "static", "vpc": "matchmaking/matchmaking_base.vpc", "out": ("lib", "matchmakingbase"),
             "defines": ["NO_STEAM"], "includes": ["matchmaking"],
@@ -990,7 +1028,6 @@ def make_targets():
             "defines": ["GAME_DLL", "PORTAL2", "PORTAL", "NO_STEAM"],
             "undefines": PUZZLEMAKER_FIX,
             "cflags": ["-include", str(ROOT / "public/tier0/platform.h")],
-            "extra_files": [S("responserules_stub.cpp")],
             "includes": [
                 "game/server", "game/shared", "game/server/portal", "game/server/portal2",
                 "game/shared/portal", "game/shared/portal2",
@@ -1001,6 +1038,7 @@ def make_targets():
                 "tier0", "vstdlib", "steam_api", "tier1", "tier2", "tier3", "interfaces",
                 "mathlib", "bitmap", "vpklib", "videocfg", "dmxloader", "bonesetup",
                 "choreoobjects", "particles", "meshutils", "raytrace", "vgui_controls",
+                "responserules",
             ],
             "sys_libs": ["z"],
             "linux": {"sys_libs": ["uuid"]},
@@ -1031,6 +1069,7 @@ def main():
 
     configure_platform(args.platform, args.opt)
     ensure_jolt()
+    ensure_responserules()
     if PLATFORM == "windows":
         ensure_windows_deps()
     targets = make_targets()

@@ -41,7 +41,7 @@ namespace Blobulator
 				m_pThresholdIndexBuffer(NULL),
 				m_nThresholdVerticesOutput(0)
 			{
-				Assert(((int)this & 0xf) == 0);
+				Assert(((uintp)this & 0xf) == 0); // 64-bit: pointer-sized cast
 			}
 
 			int GetVerticesOutput() const

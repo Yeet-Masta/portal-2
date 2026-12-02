@@ -1,0 +1,58 @@
+diff --git a/sp/src/responserules/runtime/criteriaset.cpp b/sp/src/responserules/runtime/criteriaset.cpp
+index 6d53e95..02bbd54 100644
+--- a/sp/src/responserules/runtime/criteriaset.cpp
++++ b/sp/src/responserules/runtime/criteriaset.cpp
+@@ -118,9 +118,11 @@ CriteriaSet::CriteriaSet( const char *criteria, const char *value ) : m_Lookup(
+ //-----------------------------------------------------------------------------
+ // Purpose: 
+ //-----------------------------------------------------------------------------
++#if 0 // Portal 2 declares ~CriteriaSet inline
+ CriteriaSet::~CriteriaSet()
+ {
+ }
++#endif
+ 
+ //-----------------------------------------------------------------------------
+ // Computes a symbol for the criteria
+diff --git a/sp/src/responserules/runtime/response_system.cpp b/sp/src/responserules/runtime/response_system.cpp
+index 8f41ad3..480af67 100644
+--- a/sp/src/responserules/runtime/response_system.cpp
++++ b/sp/src/responserules/runtime/response_system.cpp
+@@ -8,7 +8,7 @@
+ #include "rrbase.h"
+ #include "vstdlib/random.h"
+ #include "utlbuffer.h"
+-#include "tier1/interval.h"
++#include "tier2/interval.h" // Portal 2 keeps interval.h in tier2
+ #include "convar.h"
+ #include "fmtstr.h"
+ #include "generichash.h"
+diff --git a/sp/src/responserules/runtime/rr_response.cpp b/sp/src/responserules/runtime/rr_response.cpp
+index eb21a55..d605cde 100644
+--- a/sp/src/responserules/runtime/rr_response.cpp
++++ b/sp/src/responserules/runtime/rr_response.cpp
+@@ -7,7 +7,7 @@
+ //===========================================================================//
+ #include "rrbase.h"
+ 
+-#include <tier1/interval.h>
++#include <tier2/interval.h> // Portal 2 keeps interval.h in tier2
+ #include "tier1/mapbase_con_groups.h"
+ 
+ /*
+@@ -212,6 +212,7 @@ void CRR_Response::GetRule( char *buf, size_t buflen ) const
+ #endif
+ 
+ 
++#if 0 // Mapbase-only accessors, not declared in the Portal 2 header
+ const char* ResponseRules::CRR_Response::GetNamePtr() const
+ {
+ 	return m_szResponseName;
+@@ -220,6 +221,7 @@ const char* ResponseRules::CRR_Response::GetResponsePtr() const
+ {
+ 	return m_szResponseName;
+ }
++#endif
+ 
+ //-----------------------------------------------------------------------------
+ // Purpose: 
