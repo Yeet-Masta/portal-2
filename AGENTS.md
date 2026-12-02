@@ -113,6 +113,8 @@ cd build_linux/game
 
 ## Windows x64 (native Direct3D 9)
 
+> Running and debugging on a Windows machine: start with [HANDOFF_WINDOWS.md](HANDOFF_WINDOWS.md) (current status and blocker, `build_support\debug_windows.ps1` gdb loop).
+
 - **Build** (output in `build_windows/game/`: `portal2.exe`, `bin/*.dll`, `portal2/bin/{client,server,matchmaking}.dll`):
   - **On Windows (native MinGW-w64)**: install [MSYS2](https://www.msys2.org/), open the **MINGW64** (or UCRT64) shell, and run:
     ```bash
