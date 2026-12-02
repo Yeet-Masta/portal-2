@@ -522,18 +522,27 @@ bool CEngineAPI::Connect( CreateInterfaceFn factory )
 	g_AppSystemFactory = factory;
 
 	if ( !BaseClass::Connect( factory ) )
+	{
+		Warning( "CEngineAPI::Connect: tier app system connect failed\n" );
 		return false;
+	}
 
 	g_pFileSystem = g_pFullFileSystem;
 	if ( !g_pFileSystem )
+	{
+		Warning( "CEngineAPI::Connect: no filesystem interface\n" );
 		return false;
+	}
 
 #ifndef DBGFLAG_STRINGS_STRIP
 	g_pFileSystem->SetWarningFunc( Warning );
 #endif
 
 	if ( !Shader_Connect( true ) )
+	{
+		Warning( "CEngineAPI::Connect: Shader_Connect failed (materialsystem %p)\n", (void *)materials );
 		return false;
+	}
 
 	g_pPhysics = (IPhysics*)factory( VPHYSICS_INTERFACE_VERSION, NULL );
 
@@ -549,7 +558,10 @@ bool CEngineAPI::Connect( CreateInterfaceFn factory )
 	{
 		avi = (IAvi*)factory( AVI_INTERFACE_VERSION, NULL );
 		if ( !avi )
+		{
+			Warning( "CEngineAPI::Connect: no %s interface (valve_avi not loaded)\n", AVI_INTERFACE_VERSION );
 			return false;
+		}
 	}
 
 #if ( !defined( _GAMECONSOLE ) || defined( BINK_ENABLED_FOR_CONSOLE ) ) && defined( BINK_VIDEO )
@@ -566,7 +578,8 @@ bool CEngineAPI::Connect( CreateInterfaceFn factory )
 
 	if ( !g_pStudioRender || !g_pDataCache || !g_pPhysics || !g_pMDLCache || !g_pMatSystemSurface || !g_pInputSystem || !g_pSoundEmitterSystem)
 	{
-		Warning( "Engine wasn't able to acquire required interfaces!\n" );
+		Warning( "Engine wasn't able to acquire required interfaces! studiorender=%p datacache=%p vphysics=%p mdlcache=%p matsurface=%p inputsystem=%p soundemitter=%p\n",
+			(void *)g_pStudioRender, (void *)g_pDataCache, (void *)g_pPhysics, (void *)g_pMDLCache, (void *)g_pMatSystemSurface, (void *)g_pInputSystem, (void *)g_pSoundEmitterSystem );
 		return false;
 	}
 

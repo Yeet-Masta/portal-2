@@ -1054,6 +1054,8 @@ def make_targets():
         "launcher": {
             "type": "dylib", "vpc": "launcher/launcher.vpc", "out": ("bin", "launcher"),
             "defines": ["LAUNCHERONLY"],
+            # Windows engine requires IAvi: load valve_avi.dll (BINK_VIDEO stays off, no Bink SDK)
+            "windows": {"defines": ["AVI_VIDEO"]},
             "libs": ["tier0", "vstdlib", "togl", "steam_api", "appframework", "tier1", "tier2", "tier3", "interfaces", "mathlib", "SDL2"],
         },
         "launcher_main": {
