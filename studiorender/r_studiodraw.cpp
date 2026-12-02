@@ -732,7 +732,7 @@ static void ComputeSkinMatrixToMemory( mstudioboneweight_t &boneweights, matrix3
 void ComputeSkinMatrixToMemorySSE( mstudioboneweight_t &boneweights, matrix3x4_t *pPoseToWorld, matrix3x4_t &result )
 {
 	// NOTE: pPoseToWorld, being cache aligned, doesn't need explicit initialization
-#if defined( _WIN32 ) && !defined( _X360 )
+#if defined( _WIN32 ) && !defined( _X360 ) && !defined( COMPILER_GCC ) // MSVC inline asm / MSVC-only path
 	switch( boneweights.numbones )
 	{
 	default:
@@ -935,7 +935,7 @@ void ComputeSkinMatrixToMemorySSE( mstudioboneweight_t &boneweights, matrix3x4_t
 			}
 		}
 	}
-#elif POSIX
+#elif defined( POSIX ) || defined( COMPILER_GCC )
 	ComputeSkinMatrixToMemory( boneweights, pPoseToWorld, result );
 #elif defined( _X360 )
 	ComputeSkinMatrixToMemory( boneweights, pPoseToWorld, result );
@@ -945,7 +945,7 @@ void ComputeSkinMatrixToMemorySSE( mstudioboneweight_t &boneweights, matrix3x4_t
 matrix3x4_t *ComputeSkinMatrixSSE( mstudioboneweight_t &boneweights, matrix3x4_t *pPoseToWorld, matrix3x4_t &scratchMatrix )
 {
 	// NOTE: pPoseToWorld, being cache aligned, doesn't need explicit initialization
-#if defined( _WIN32 ) && !defined( _X360 )
+#if defined( _WIN32 ) && !defined( _X360 ) && !defined( COMPILER_GCC ) // MSVC inline asm / MSVC-only path
 	switch( boneweights.numbones )
 	{
 	default:
@@ -1191,7 +1191,7 @@ inline void CStudioRender::R_ComputeLightAtPoint3( const Vector &pos, const Vect
 
 // define SPECIAL_SSE_MESH_PROCESSOR to enable code which contains a special optimized SSE lighting loop, significantly
 // improving software vertex processing performace.
-#if defined( _WIN32 ) && !defined( _X360 )
+#if defined( _WIN32 ) && !defined( _X360 ) && !defined( COMPILER_GCC ) // MSVC inline asm / MSVC-only path
 #define SPECIAL_SSE_MESH_PROCESSOR
 #endif
 

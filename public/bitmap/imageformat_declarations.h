@@ -15,6 +15,10 @@ enum NormalDecodeMode_t
 #if defined( _WIN32 ) && defined( COMPILER_MSVC ) // opaque enum forward decls are an MSVC extension
 typedef enum _D3DFORMAT D3DFORMAT;
 typedef enum DXGI_FORMAT;
+#elif defined( _WIN32 ) && !defined( DX_TO_GL_ABSTRACTION ) // MinGW + native D3D9: use the real SDK types
+#include <windef.h>	// DWORD/WORD etc. without winbase.h's API macros
+#include <d3d9types.h>
+#include <dxgiformat.h>
 #endif
 
 //-----------------------------------------------------------------------------

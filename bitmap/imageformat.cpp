@@ -6,8 +6,16 @@
 
 #if defined( _WIN32 ) && !defined( _X360 ) && !defined( DX_TO_GL_ABSTRACTION )
 #include <windows.h>
+#if defined( __MINGW32__ ) // MinGW: use the toolchain's DirectX SDK headers
+#include <d3d9types.h>
+#else
 #include "../dx9sdk/include/d3d9types.h"
+#endif
+#if defined( __MINGW32__ ) // MinGW: use the toolchain's DirectX SDK headers
+#include <d3d11.h>
+#else
 #include "dx11sdk/d3d11.h"
+#endif
 #endif
 #include "bitmap/imageformat.h"
 #include "basetypes.h"

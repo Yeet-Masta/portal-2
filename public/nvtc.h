@@ -21,7 +21,11 @@
 #if _MSC_VER >= 1400
 // This assumes that src\public is somewhere on the path
 // ddraw.h doesn't actually live in the system headers in VS2005.
+#if defined( __MINGW32__ ) // MinGW: use the toolchain's DirectX SDK headers
+#include <ddraw.h>
+#else
 #include "..\dx9sdk\include\ddraw.h"
+#endif
 #else
 #include <ddraw.h>
 #endif

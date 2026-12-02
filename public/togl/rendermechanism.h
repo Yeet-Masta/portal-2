@@ -56,8 +56,16 @@
 			#include "d3dx9.h"
 		#else
 			#include <windows.h>
+			#if defined( __MINGW32__ ) // MinGW: use the toolchain's DirectX SDK headers
+			#include <d3d9.h>
+			#else
 			#include "../../dx9sdk/include/d3d9.h"
+			#endif
+			#if defined( __MINGW32__ ) // MinGW: use the toolchain's DirectX SDK headers
+			#include <d3dx9.h>
+			#else
 			#include "../../dx9sdk/include/d3dx9.h"
+			#endif
 		#endif
 		typedef HWND VD3DHWND;
 	#endif

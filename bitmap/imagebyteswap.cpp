@@ -24,7 +24,11 @@
 #include "../win32/d3d9.h"
 #include "../win32/XGraphics.h"
 #else
+#if defined( __MINGW32__ ) // MinGW: use the toolchain's DirectX SDK headers
+#include <d3d9.h>
+#else
 #include "../dx9sdk/include/d3d9.h"
+#endif
 #endif
 #endif
 

@@ -14,7 +14,7 @@
 #pragma once
 #endif
 
-#if ( defined( PLATFORM_X360 ) || defined( PLATFORM_WINDOWS_PC64 ) )
+#if ( defined( PLATFORM_X360 ) || ( defined( PLATFORM_WINDOWS_PC64 ) && !defined( COMPILER_GCC ) ) ) // MinGW uses the portable 64-bit path (no windows.h leak)
 #define USE_NATIVE_SLIST
 #endif
 

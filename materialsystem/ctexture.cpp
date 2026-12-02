@@ -4556,7 +4556,7 @@ CON_COMMAND_F( mat_texture_list_txlod_sync, "'reset' - resets all run-time chang
 	if ( args.ArgC() != 2 )
 		goto usage;
 
-	char const *szCmd = args.Arg( 1 );
+	char const *szCmd; szCmd = args.Arg( 1 ); // GCC: goto usage may not cross an initialization
 	Msg( "mat_texture_list_txlod_sync %s...\n", szCmd );
 
 	if ( !stricmp( szCmd, "reset" ) )
@@ -4753,7 +4753,7 @@ CON_COMMAND_F( mat_texture_list_exclude, "'load' - loads the exclude list file, 
 	if ( args.ArgC() < 2 )
 		goto usage;
 
-	char const *szCmd = args.Arg( 1 );
+	char const *szCmd; szCmd = args.Arg( 1 ); // GCC: goto usage may not cross an initialization
 
 	if ( !stricmp( szCmd, "load" ) )
 	{

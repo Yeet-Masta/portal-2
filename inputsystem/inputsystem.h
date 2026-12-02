@@ -20,7 +20,11 @@
 #include <windows.h>
 #include <zmouse.h>
 #include "xbox/xboxstubs.h"
+#if defined( __MINGW32__ ) // MinGW: use the toolchain's DirectX SDK headers
+#include <xinput.h>
+#else
 #include "../../dx9sdk/include/XInput.h"
+#endif
 #endif
 
 #if defined( POSIX )

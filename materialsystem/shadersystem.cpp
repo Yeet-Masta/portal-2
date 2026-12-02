@@ -416,7 +416,7 @@ bool CShaderSystem::LoadShaderDLL( const char *pFullPath )
 }
 
 // HACKHACK: remove me when VAC2 is online.
-#if defined( _WIN32 ) && !defined( _X360 )
+#if defined( _WIN32 ) && !defined( _X360 ) && !defined( __MINGW32__ ) // MinGW: declared by windows.h
 // Instead of including windows.h
 extern "C"
 {

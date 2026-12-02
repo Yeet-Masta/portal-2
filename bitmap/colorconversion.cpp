@@ -4,7 +4,7 @@
 //
 //=============================================================================//
 
-#ifdef IS_WINDOWS_PC
+#if defined( IS_WINDOWS_PC ) && !defined( __MINGW32__ ) // proprietary ATI/S3TC compressor libs: MSVC builds only
 #include <windows.h>
 #endif
 #include "bitmap/imageformat.h"
@@ -874,7 +874,7 @@ bool ConvertToATIxN(  const uint8 *src, ImageFormat srcImageFormat,
 					  uint8 *dst, ImageFormat dstImageFormat,
 					  int width, int height, int srcStride, int dstStride, bool bDXT5GA = false )
 {
-#if !defined( _X360 ) && !defined( POSIX )
+#if !defined( _X360 ) && !defined( POSIX ) && !defined( __MINGW32__ )
 
 	// from rgb(a) to ATIxN
 	if( srcStride != 0 || dstStride != 0 )
@@ -948,7 +948,7 @@ bool ConvertToDXT(  const uint8 *src, ImageFormat srcImageFormat,
  					uint8 *dst, ImageFormat dstImageFormat, 
 					int width, int height, int srcStride, int dstStride )
 {
-#if !defined( _X360 ) && !defined( POSIX )
+#if !defined( _X360 ) && !defined( POSIX ) && !defined( __MINGW32__ )
 	// from rgb(a) to dxtN
 	if( srcStride != 0 || dstStride != 0 )
 		return false;

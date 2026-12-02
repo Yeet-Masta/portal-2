@@ -68,7 +68,7 @@ static double s_rdtsc_to_ms;
 #ifdef _PS3
 #include <sys/tty.h>
 #include <sysutil/sysutil_sysparam.h>
-#include "ps3\dxabstract_gcm_shared.h"
+#include "ps3/dxabstract_gcm_shared.h"
 #endif
 
 // NOTE: This has to be the last file included!

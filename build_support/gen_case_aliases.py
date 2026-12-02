@@ -19,7 +19,7 @@ OUT = ROOT / "build_support" / "compat_inc"
 OUT_WIN = OUT / "windows"
 MINGW_INC = Path("/usr/x86_64-w64-mingw32/include")
 
-SKIP_DIRS = {".git", "thirdparty", "dx9sdk", "build_linux", "build_windows", "build_macos",
+SKIP_DIRS = {".git", "thirdparty", "vgu2", "dx9sdk", "build_linux", "build_windows", "build_macos",
              "build_support", "xbox", "external", "utils", "hammer", "devtools", "lib"}
 SEARCH_ROOTS = ["public", "common", "public/tier0", "public/tier1", "game/shared", "game/client",
                 "game/server", "engine", "public/vgui_controls"]

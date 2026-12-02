@@ -3,6 +3,7 @@
 // Purpose: 
 //
 //=============================================================================
+#undef MessageBox	// windows.h (MinGW force-include); controls.h and the factory below mean vgui::MessageBox
 #include "vgui/ivgui.h"
 #include "vgui_controls/controls.h"
 

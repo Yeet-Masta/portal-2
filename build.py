@@ -30,11 +30,6 @@ ROOT = Path(__file__).resolve().parent
 SUPPORT_DIR = ROOT / "build_support"
 STUB_DIR = SUPPORT_DIR / "stubs"
 
-DEPS_DIR = SUPPORT_DIR / "deps"   # downloaded third-party SDKs (gitignored)
-SDL2_MINGW_VER = "2.30.9"
-SDL2_MINGW_URL = f"https://github.com/libsdl-org/SDL/releases/download/release-{SDL2_MINGW_VER}/SDL2-devel-{SDL2_MINGW_VER}-mingw.tar.gz"
-SDL2_MINGW_DIR = DEPS_DIR / f"SDL2-{SDL2_MINGW_VER}" / "x86_64-w64-mingw32"
-
 # ResponseRules runtime (rule parser/matcher). Retail Portal 2 links a prebuilt
 # Windows-only .lib; Mapbase ships the Source SDK-licensed source of the same
 # runtime (from the Alien Swarm SDK). We compile it against this tree's headers.
@@ -90,31 +85,34 @@ PLATFORMS = {
         "dll_ext": ".so", "exe_name": "portal2_linux", "exe_ext": "",
         "tier_prefix": "lib",   # libtier0.so / libvstdlib.so like Valve's Linux builds
         "base_sys_libs": ["dl", "pthread", "rt", "m"],
+        "drop_libs": [],
     },
     "windows": {
-        "vpc_conds": {"WIN32": True, "WIN64": True, "WINDOWS": True},
-        # MinGW-w64 build. Renderer goes through togl (DX_TO_GL_ABSTRACTION)
-        # + SDL2 like Linux, so both PCs run the same code paths as the
-        # already-working macOS port.
+        "vpc_conds": {"WIN32": True, "WIN64": True, "WINDOWS": True, "GL": False, "USE_SDL": False, "SDL": False},
+        # MinGW-w64 build using the retail Windows code paths: Win32 windowing
+        # and input, native Direct3D 9 (shaderapidx9), DirectSound/XInput.
+        # No SDL and no togl on Windows.
         "defines": [
             "WIN32", "_WIN32", "_WINDOWS", "WIN64", "_WIN64",
             "COMPILER_MINGW", "COMPILER_GCC", "GNUC", "MSVC",  # MSVC == "use Win32 sync primitives" in tier0
             "PLATFORM_64BITS", "X64BITS",
-            "USE_SDL", "DX_TO_GL_ABSTRACTION", "GL_GLEXT_PROTOTYPES",
             "NDEBUG", "_DLL_EXT=.dll", "NO_CEG", "PORTAL2",
             "_CRT_SECURE_NO_WARNINGS", "_WIN32_WINNT=0x0601",
         ],
-        "includes": [str(SDL2_MINGW_DIR / "include" / "SDL2"), str(SDL2_MINGW_DIR / "include")],
-        "libdirs": [str(SDL2_MINGW_DIR / "lib")],
+        "includes": [],
+        "libdirs": [],
         "cc": "x86_64-w64-mingw32-gcc-posix", "cxx": "x86_64-w64-mingw32-g++-posix",
         "ar": "x86_64-w64-mingw32-ar",
         "arch_flags": ["-m64", "-msse2", "-msse3", "-mssse3"],
         "pic": ["-include", str(SUPPORT_DIR / "compat_inc" / "windows" / "mingw_compat.h")],
         # 32-bit time_t is rejected by the Win64 CRT (filesystem_stdio.vpc sets it)
-        "strip_defines": ["_USE_32BIT_TIME_T"],
+        # Lint-style poison defines (strncpy=use_Q_strncpy_instead, ...) break the
+        # CRT headers under GCC; MSVC only escaped them through precompiled headers.
+        "strip_defines": ["_USE_32BIT_TIME_T", "fopen", "strncpy", "_snprintf", "sprintf", "strcpy", "strcat", "vsprintf", "_vsnprintf"],
         "dll_ext": ".dll", "exe_name": "portal2", "exe_ext": ".exe",
         "tier_prefix": "",
-        "base_sys_libs": ["ws2_32", "winmm", "user32", "gdi32", "advapi32", "shell32", "ole32", "uuid", "psapi", "dbghelp"],
+        "base_sys_libs": ["ws2_32", "winmm", "user32", "gdi32", "advapi32", "shell32", "ole32", "oleaut32", "uuid", "psapi", "dbghelp", "imm32", "version"],
+        "drop_libs": ["SDL2", "togl"],   # Windows uses Win32 + native D3D9
     },
 }
 
@@ -211,20 +209,6 @@ def configure_platform(name: str, opt: bool):
 def dll_name(base: str, tier_lib: bool = False) -> str:
     prefix = P["tier_prefix"] if tier_lib else ""
     return f"{prefix}{base}{P['dll_ext']}"
-
-
-def ensure_windows_deps():
-    """Fetch the SDL2 MinGW development package (headers, import lib, DLL)."""
-    if (SDL2_MINGW_DIR / "lib" / "libSDL2.dll.a").exists():
-        return
-    import tarfile, urllib.request
-    DEPS_DIR.mkdir(parents=True, exist_ok=True)
-    tgz = DEPS_DIR / "sdl2-mingw.tar.gz"
-    print(f"Downloading {SDL2_MINGW_URL} ...")
-    urllib.request.urlretrieve(SDL2_MINGW_URL, tgz)
-    with tarfile.open(tgz) as tf:
-        tf.extractall(DEPS_DIR, filter="data")
-    tgz.unlink()
 
 
 def ensure_responserules():
@@ -581,7 +565,7 @@ def needs_rebuild(src: Path, obj: Path, dep: Path) -> bool:
 def compile_one(args):
     src, obj, dep, cmd = args
     obj.parent.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
     return src, obj, proc.returncode, proc.stdout, proc.stderr
 
 
@@ -653,13 +637,15 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
             continue
 
         ext = src.suffix.lower()
-        is_c = ext == ".c" and not cfg.get("compile_c_as_cpp", False)
+        as_c_prefixes = cfg.get("c_as_c_prefixes", [])
+        force_c = ext == ".c" and any(str(src).startswith(str(ROOT / pfx)) for pfx in as_c_prefixes)
+        is_c = ext == ".c" and (force_c or not cfg.get("compile_c_as_cpp", False))
         compiler = CC if is_c else CXX
 
         cmd = [compiler] + COMMON_CFLAGS
         if not is_c:
             cmd += COMMON_CXXFLAGS
-        if ext == ".c" and cfg.get("compile_c_as_cpp", False):
+        if ext == ".c" and cfg.get("compile_c_as_cpp", False) and not force_c:
             cmd += ["-x", "c++"]
         for d in defines:
             cmd.append(f"-D{d}")
@@ -703,7 +689,7 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
             out_path.unlink()
         rsp = target_obj_dir / "objs.rsp"
         rsp.write_text("\n".join(str(o) for o in objs))
-        proc = subprocess.run([AR, "rcs", str(out_path), f"@{rsp}"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        proc = subprocess.run([AR, "rcs", str(out_path), f"@{rsp}"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
         if proc.returncode != 0:
             print(proc.stderr)
             return False
@@ -735,6 +721,8 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
     # Static archives go in a group so ordering between our libs doesn't matter.
     static_libs, dyn_libs = [], []
     for lib in cfg.get("libs", []):
+        if lib in P["drop_libs"]:
+            continue
         for cand in _lib_candidates(lib):
             if cand.exists():
                 (static_libs if cand.suffix == ".a" else dyn_libs).append(str(cand))
@@ -750,10 +738,12 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
     link_cmd += cfg.get("ldflags", [])
     link_cmd += ["-o", str(out_path)]
 
-    proc = subprocess.run(link_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    proc = subprocess.run(link_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
     if proc.returncode != 0:
         print(f"  [LINK FAIL] {name}:")
-        print("\n".join(l[:400] for l in proc.stderr.splitlines()[:80]))
+        lines = proc.stderr.splitlines()
+        errs = [l for l in lines if "undefined reference" in l or "error" in l or "multiple definition" in l]
+        print("\n".join(l[:400] for l in (errs[:60] + ["  ... raw tail:"] + lines[-15:])))
         return False
 
     print(f"  [OK] Built -> {out_path}")
@@ -799,7 +789,7 @@ def make_targets():
             "exclude_basenames": ["memoverride.cpp"],
             "linux": {"sys_libs": ["pthread"]},
             # P4/K8 ring-0 perf counters: MSVC inline asm only, unused outside tier0.
-            "windows": {"exclude_basenames": ["pme.cpp", "pmelib.cpp"],
+            "windows": {"exclude_basenames": ["pme.cpp", "pmelib.cpp"], "defines": ["SOURCE_NO_MINMAX_MACROS"],
                         "extra_files": [S("tier0_mingw.cpp")]},
         },
         "tier1": {
@@ -822,8 +812,14 @@ def make_targets():
         },
         "appframework": {
             "type": "static", "vpc": "appframework/appframework.vpc", "out": ("lib", "appframework"),
-            "extra_files": ["appframework/sdlmgr.cpp"],
+            "linux": {"extra_files": ["appframework/sdlmgr.cpp"]},
         },
+        # Windows-only third-party static libs built from in-tree sources
+        # (Linux uses the distro's libjpeg / libbz2).
+        "jpeg": {"type": "static", "vpc": "utils/jpeglib/jpeglib.vpc", "out": ("lib", "jpeg"), "platforms": ["windows"],
+                 "compile_c_as_cpp": True},  # public/jpeglib headers declare extern "C" (Valve built it as C++)
+        "bz2": {"type": "static", "vpc": "utils/bzip2/bzip2.vpc", "out": ("lib", "bz2"), "platforms": ["windows"],
+                "exclude_basenames": ["bzip2.c"]},
         "steam_api": {
             "type": "dylib", "out": ("bin", "steam_api", True), "no_memoverride": True,
             "cflags": ["-fvisibility=default"], "extra_files": [S("steam_api_stub.cpp")],
@@ -841,8 +837,8 @@ def make_targets():
         "vgui_controls": {"type": "static", "vpc": "vgui2/vgui_controls/vgui_controls.vpc", "out": ("lib", "vgui_controls")},
         "vgui_surfacelib": {
             "type": "static", "vpc": "vgui2/vgui_surfacelib/vgui_surfacelib.vpc", "out": ("lib", "vgui_surfacelib"),
-            "extra_files": ["vgui2/vgui_surfacelib/linuxfont.cpp"],
-            "exclude_basenames": ["osxfont.cpp", "win32font.cpp", "win32font_x360.cpp"],
+            "exclude_basenames": ["osxfont.cpp", "win32font_x360.cpp"],
+            "linux": {"extra_files": ["vgui2/vgui_surfacelib/linuxfont.cpp"], "exclude_basenames": ["win32font.cpp"]},
         },
         "matsys_controls": {"type": "static", "vpc": "vgui2/matsys_controls/matsys_controls.vpc", "out": ("lib", "matsys_controls")},
         "meshutils": {"type": "static", "vpc": "meshutils/meshutils.vpc", "out": ("lib", "meshutils")},
@@ -854,6 +850,7 @@ def make_targets():
         },
         "togl": {
             "type": "dylib", "out": ("bin", "togl", True),
+            "platforms": ["linux"],  # Windows renders through native Direct3D 9
             "defines": ["TOGL_DLL_EXPORT"],
             "includes": ["togl/linuxwin", "public/togl/linuxwin"],
             "extra_files": [
@@ -893,6 +890,8 @@ def make_targets():
         "vscript": {
             "type": "dylib", "vpc": "vscript/vscript.vpc", "out": ("bin", "vscript"),
             "compile_c_as_cpp": True, "libs": ["tier0", "vstdlib", "tier1", "interfaces", "mathlib"],
+            # vlua.cpp includes the Lua headers as extern "C" on Windows
+            "windows": {"c_as_c_prefixes": ["vscript/languages/lua"]},
         },
         "launcher": {
             "type": "dylib", "vpc": "launcher/launcher.vpc", "out": ("bin", "launcher"),
@@ -907,6 +906,7 @@ def make_targets():
             "windows": {"subsystem": "windows"},
         },
         "joltphysics": {
+            "windows": {"defines": ["SOURCE_NO_MINMAX_MACROS"]},
             "type": "static", "out": ("lib", "joltphysics"), "extra_files": jolt_sources(),
             "includes": ["thirdparty/vphysics-jolt/joltphysics/src"],
             "defines": ["JPH_DISABLE_CUSTOM_ALLOCATOR", "JPH_DEBUG_RENDERER"],
@@ -914,6 +914,7 @@ def make_targets():
         },
         # VPhysics-Jolt replaces the 32-bit-only Havok vphysics (AGENTS.md invariant #3)
         "vphysics": {
+            "windows": {"defines": ["SOURCE_NO_MINMAX_MACROS"]},
             "type": "dylib", "out": ("bin", "vphysics"),
             "extra_files": ["public/collisionutils.cpp", "public/filesystem_helpers.cpp"] + [
                 f"thirdparty/vphysics-jolt/vphysics_jolt/vjolt_{n}.cpp" for n in (
@@ -939,6 +940,9 @@ def make_targets():
         "shaderapidx9": {
             "type": "dylib", "vpc": "materialsystem/shaderapidx9/shaderapidx9.vpc", "out": ("bin", "shaderapidx9"),
             "defines": ["SHADERAPIDX9", "SHADER_DLL_EXPORT"],
+            # wmi.cpp needs ATL; MinGW gets a DXGI-based GetVidMemBytes instead.
+            "windows": {"exclude_basenames": ["wmi.cpp"], "extra_files": [S("wmi_dxgi.cpp")],
+                        "libs": ["bz2"], "sys_libs": ["d3d9", "d3dx9_43", "dxgi", "dxguid"]},
             "libs": ["tier0", "vstdlib", "togl", "tier1", "tier2", "interfaces", "mathlib", "bitmap", "vtf", "videocfg", "SDL2"],
         },
         "shaderapiempty": {
@@ -963,16 +967,20 @@ def make_targets():
         },
         "vgui2": {
             "type": "dylib", "vpc": "vgui2/src/vgui_dll.vpc", "out": ("bin", "vgui2"),
+            # IE-based embedded browser (COM/ATL): disabled in the port like the Chrome one
+            "windows": {"exclude_basenames": ["htmlwindow.cpp"],
+                        "extra_files": ["vgui2/src/system.cpp"],  # Win32 ISystem; missing from vgui_dll.vpc
+                        "sys_libs": ["shlwapi"]},
             "libs": ["tier0", "vstdlib", "tier1", "tier2", "tier3", "interfaces", "mathlib", "SDL2"],
         },
         "vguimatsurface": {
             "type": "dylib", "vpc": "vguimatsurface/vguimatsurface.vpc", "out": ("bin", "vguimatsurface"),
             "defines": ["VGUIMATSURFACE_DLL_EXPORT", "GAMEUI_EXPORTS"],
-            "undefines": ["ENABLE_CHROMEHTMLWINDOW"],
+            "undefines": ["ENABLE_CHROMEHTMLWINDOW", "ENABLE_HTMLWINDOW"],  # no embedded browser in the port
             "exclude_basenames": ["chromehtmlwindow.cpp"],
             "libs": ["tier0", "vstdlib", "tier1", "tier2", "tier3", "interfaces", "mathlib", "bitmap", "dmxloader", "vgui_controls", "vgui_surfacelib", "SDL2"],
-            "sys_libs": ["freetype", "fontconfig"],
-            "linux": {"sys_libs": ["uuid"]},
+            "linux": {"sys_libs": ["freetype", "fontconfig", "uuid"]},  # Windows uses GDI fonts (win32font.cpp)
+            "windows": {"exclude_basenames": ["htmlwindow.cpp"], "sys_libs": ["rpcrt4"]},
         },
         "engine": {
             "type": "dylib", "vpc": "engine/engine.vpc", "out": ("bin", "engine"),
@@ -1070,16 +1078,15 @@ def main():
     configure_platform(args.platform, args.opt)
     ensure_jolt()
     ensure_responserules()
-    if PLATFORM == "windows":
-        ensure_windows_deps()
+
     targets = make_targets()
 
     for d in (BUILD_DIR, LIB_DIR, BIN_DIR, PORTAL2_BIN_DIR):
         d.mkdir(parents=True, exist_ok=True)
-    if PLATFORM == "windows":
-        shutil.copy2(SDL2_MINGW_DIR / "bin" / "SDL2.dll", BIN_DIR / "SDL2.dll")
 
-    target_list = list(targets) if "all" in args.targets else args.targets
+
+    target_list = ([t for t, c in targets.items() if PLATFORM in c.get("platforms", [PLATFORM])]
+                   if "all" in args.targets else args.targets)
     failed = []
     for t in target_list:
         if t not in targets:
