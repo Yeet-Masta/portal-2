@@ -274,12 +274,20 @@ class CUtlFilenameSymbolTable
 		{
 			path = 0;
 			file = 0;
+#ifdef PLATFORM_64BITS
+			pad = 0;
+#endif
 		}
 
 		// Part before the final '/' character
 		unsigned short path;
 		// Part after the final '/', including extension
 		unsigned short file;
+#ifdef PLATFORM_64BITS
+		// FileNameHandle_t is a void *: fill it out so *( FileNameHandle_t * )&handle
+		// doesn't pick up 4 bytes of stack garbage (which made equal names compare unequal)
+		unsigned int pad;
+#endif
 	};
 
 public:
