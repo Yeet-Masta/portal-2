@@ -892,7 +892,7 @@ static bool ReadHeaderFromBufferPastBaseHeader( CUtlBuffer &buf, VTFFileHeader_t
 	{
 		buf.Get( pBuf, sizeof(VTFFileHeaderV7_2_t) - sizeof(VTFFileBaseHeader_t) );
 
-		#if defined( _X360 ) || defined (POSIX)
+		#if defined( VTF_HEADER_EXPLICIT_PADDING )
 			// read 15 dummy bytes to be properly positioned with 7.2 PC data
 			byte dummy[15];
 			buf.Get( dummy, 15 );
@@ -903,7 +903,7 @@ static bool ReadHeaderFromBufferPastBaseHeader( CUtlBuffer &buf, VTFFileHeader_t
 		// previous version 7.0 or 7.1
 		buf.Get( pBuf, sizeof(VTFFileHeaderV7_1_t) - sizeof(VTFFileBaseHeader_t) );
 
-		#if defined( _X360 ) || defined (POSIX)
+		#if defined( VTF_HEADER_EXPLICIT_PADDING )
 			// read a dummy byte to be properly positioned with 7.0/1 PC data
 			byte dummy;
 			buf.Get( &dummy, 1 );

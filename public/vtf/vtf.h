@@ -292,6 +292,13 @@ bool GetVTFPreloadPS3Data( const char *pDebugName, CUtlBuffer &fileBufferIn, CUt
 
 #pragma pack(1)
 
+// GCC (Linux, macOS, MinGW) caps VectorAligned's alignment under pack(1) and
+// reuses base-class tail padding, unlike MSVC: such compilers need the explicitly
+// padded layout to match the on-disk header.
+#if defined( POSIX ) || defined( _X360 ) || defined( COMPILER_GCC )
+#define VTF_HEADER_EXPLICIT_PADDING 1
+#endif
+
 // version number for the disk texture cache
 #define VTF_MAJOR_VERSION 7
 #define VTF_MINOR_VERSION 5
@@ -325,7 +332,7 @@ struct VTFFileHeaderV7_1_t : public VTFFileBaseHeader_t
 	uint32	flags;
 	uint16	numFrames;
 	uint16	startFrame;
-#if !defined( POSIX ) && !defined( _X360 )
+#if !defined( VTF_HEADER_EXPLICIT_PADDING )
 	VectorAligned	reflectivity;
 #else
 	// must manually align in order to maintain pack(1) expected layout with existing binaries
@@ -399,7 +406,7 @@ struct VTFFileHeaderV7_3_t : public VTFFileHeaderV7_2_t
 	char			pad4[3];
 	uint32	numResources;
 
-#if defined( _X360 ) || defined( POSIX )
+#if defined( VTF_HEADER_EXPLICIT_PADDING )
 	// must manually align in order to maintain pack(1) expected layout with existing binaries
 	char			pad5[8];
 #endif
