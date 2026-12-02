@@ -77,6 +77,7 @@ PLATFORMS = {
         "cc": "clang", "cxx": "clang++", "ar": "ar",
         "arch_flags": ["-m64", "-msse2", "-msse3", "-mssse3"],
         "pic": ["-fPIC"],
+        "strip_defines": [],
         "dll_ext": ".so", "exe_name": "portal2_linux", "exe_ext": "",
         "tier_prefix": "lib",   # libtier0.so / libvstdlib.so like Valve's Linux builds
         "base_sys_libs": ["dl", "pthread", "rt", "m"],
@@ -92,14 +93,16 @@ PLATFORMS = {
             "PLATFORM_64BITS", "X64BITS",
             "USE_SDL", "DX_TO_GL_ABSTRACTION", "GL_GLEXT_PROTOTYPES",
             "NDEBUG", "_DLL_EXT=.dll", "NO_CEG", "PORTAL2",
-            "_CRT_SECURE_NO_WARNINGS", "NOMINMAX", "_WIN32_WINNT=0x0601",
+            "_CRT_SECURE_NO_WARNINGS", "_WIN32_WINNT=0x0601",
         ],
         "includes": [str(SDL2_MINGW_DIR / "include" / "SDL2"), str(SDL2_MINGW_DIR / "include")],
         "libdirs": [str(SDL2_MINGW_DIR / "lib")],
         "cc": "x86_64-w64-mingw32-gcc-posix", "cxx": "x86_64-w64-mingw32-g++-posix",
         "ar": "x86_64-w64-mingw32-ar",
         "arch_flags": ["-m64", "-msse2", "-msse3", "-mssse3"],
-        "pic": [],
+        "pic": ["-include", str(SUPPORT_DIR / "compat_inc" / "windows" / "mingw_compat.h")],
+        # 32-bit time_t is rejected by the Win64 CRT (filesystem_stdio.vpc sets it)
+        "strip_defines": ["_USE_32BIT_TIME_T"],
         "dll_ext": ".dll", "exe_name": "portal2", "exe_ext": ".exe",
         "tier_prefix": "",
         "base_sys_libs": ["ws2_32", "winmm", "user32", "gdi32", "advapi32", "shell32", "ole32", "uuid", "psapi", "dbghelp"],
@@ -599,7 +602,7 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
     defines = list(BASE_DEFINES) + [f"MEMOVERRIDE_MODULE={name}"] + vpc_data["defines"] + cfg.get("defines", [])
     # Never let a VPC-supplied define re-enable the puzzlemaker / platform mismatch.
     undefs = set(cfg.get("undefines", []))
-    defines = [d for d in defines if d.split("=")[0] not in undefs]
+    defines = [d for d in defines if d.split("=")[0] not in undefs and d.split("=")[0] not in P["strip_defines"]]
     includes = list(BASE_INCLUDES) + vpc_data["includes"] + [str(ROOT / i) for i in cfg.get("includes", [])]
     if cfg.get("vpc"):
         includes.insert(0, str((ROOT / cfg["vpc"]).parent))
@@ -815,7 +818,7 @@ def make_targets():
         "matsys_controls": {"type": "static", "vpc": "vgui2/matsys_controls/matsys_controls.vpc", "out": ("lib", "matsys_controls")},
         "meshutils": {"type": "static", "vpc": "meshutils/meshutils.vpc", "out": ("lib", "meshutils")},
         "raytrace": {"type": "static", "vpc": "raytrace/raytrace.vpc", "out": ("lib", "raytrace"), "includes": ["utils/common"]},
-        "blobulator": {"type": "static", "out": ("lib", "blobulator"), "extra_files": [S("blobulator_stub.cpp")]},
+        "blobulator": {"type": "static", "out": ("lib", "blobulator"), "extra_files": [S("blobulator_stub.cpp")], "includes": ["common"]},
         "togl": {
             "type": "dylib", "out": ("bin", "togl", True),
             "defines": ["TOGL_DLL_EXPORT"],
@@ -979,6 +982,7 @@ def make_targets():
                 "vgui_controls", "matsys_controls", "SDL2", "jpeg",
             ],
             "sys_libs": ["z"],
+            "linux": {"sys_libs": ["uuid"]},
         },
         "server": {
             "type": "dylib", "vpc": "game/server/server_portal2.vpc", "vpc_conds": {"NO_STEAM": True},
@@ -999,6 +1003,7 @@ def make_targets():
                 "choreoobjects", "particles", "meshutils", "raytrace", "vgui_controls",
             ],
             "sys_libs": ["z"],
+            "linux": {"sys_libs": ["uuid"]},
         },
     }
     for name, cfg in T.items():

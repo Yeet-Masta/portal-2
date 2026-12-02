@@ -44,7 +44,7 @@ enum DataType_t
 	DATATYPE_HANDLE,  // It's an int, really
 };
 
-#ifdef WIN32
+#if defined( WIN32 ) && defined( COMPILER_MSVC ) // __virtual_inheritance is an MSVC keyword
 class __virtual_inheritance Panel; // needs to be virtual so the compile knows the right pointer size/type to use in macros below
 #else
 class Panel;
