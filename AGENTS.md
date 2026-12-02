@@ -82,8 +82,9 @@ cd build_linux/game
 
 1. **`-UPORTAL2_PUZZLEMAKER` on `engine`, `client` and `server`** (build.py `undefines`). `engine/engine_inc.vpc` defines it, and a mismatch corrupts the `IBaseClientDLL` vtable (ESC menu, `AutoSave_Silent`). Fallback VScript stubs (`GetMapIndexInPlayOrder`, …) in `game/server/vscript_server.cpp` keep the retail DLC2 scripts from throwing Squirrel errors.
 2. **Physics is VPhysics-Jolt** (the 32-bit Havok vphysics isn't usable), built `-std=gnu++17` with `GAME_PORTAL2`. Our patch contains:
-   - `JoltPhysicsObject::EnableCollisions(false)` calls `ActivateBodiesInAABox` to wake resting objects. Upstream `CreateFrictionSnapshot()` is a stub, so things like cube-dropper floors otherwise leave objects floating.
-   - Zero-length box overlap tests (`isCollide`) use `CollideBoxVsShape` with the box at `sTranslation(origin)` (upstream used the world origin), so parented `SOLID_VPHYSICS` triggers work.
+   - Upstream `CreateFrictionSnapshot()` is a stub, so nothing wakes objects resting on a body that goes away. `JoltPhysicsObject::EnableCollisions(false)` (cube-dropper floors) and `RemoveBodyAndDeleteObject` (a vanishing hard-light bridge under a sleeping cube) call `ActivateBodiesInAABox` on the MOVING layer.
+   - Zero-length box overlap tests (`isCollide`) use `CollideBoxVsShape` with the box at `sTranslation(origin)` (upstream used the world origin) and accept zero-displacement hits, so parented `SOLID_VPHYSICS` triggers work. Contents-mask mismatches return instead of asserting.
+   - Jolt asserts print a `Warning` instead of breaking. The patch is shared with the macOS port (`patches/vphysics-jolt.patch` in Siemvk/portal-2-modern-Macos, minus its inline Min/Max block): keep the two in sync.
    - `JoltPhysicsPlayerController::MaxSpeed` uses a uniform per-axis clamp `Max(velocity.Length(), 100)`, and `OnPostSimulate` uses `GetLinearVelocity()`. Together these prevent cube-jump launches and getting stuck on floor bumps and buttons.
    - Portal 2 header compat (`build_support/compat_inc/vjolt_portal2_compat.h`, force-included): `Min`/`Max`/`Clamp`, `V_isdigit`, and `__builtin_offsetof`.
 3. **Case-sensitive filesystem.**

@@ -1,33 +1,77 @@
 diff --git a/vphysics_jolt/vjolt_collide_trace.cpp b/vphysics_jolt/vjolt_collide_trace.cpp
-index 30468b4..30ea196 100644
+index 30468b4..7ba0c03 100644
 --- a/vphysics_jolt/vjolt_collide_trace.cpp
 +++ b/vphysics_jolt/vjolt_collide_trace.cpp
-@@ -631,7 +631,7 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
+@@ -211,7 +211,8 @@ public:
+ 		const uint32 contents = m_pConvexInfo ? m_pConvexInfo->GetContents( gameData ) : CONTENTS_SOLID;
+ 
+ 		// Ensure that the contents filter was used
+-		VJoltAssert( contents & m_ContentsMask );
++		if ( !( contents & m_ContentsMask ) )
++			return;
+ 
+ #if 0
+ 		// Test if this collision is closer than the previous one
+@@ -238,7 +239,7 @@ public:
+ 		if ( theirEarlyOut < 0.0f )
+ 			m_bStartSolid = true;
+ 
+-		if ( inResult.mPenetrationAxis.Dot( m_vDisplacement ) > 0.0f ) // Ignore penetrations that we're moving away from
++		if ( m_vDisplacement.IsNearZero() || inResult.mPenetrationAxis.Dot( m_vDisplacement ) > 0.0f ) // Ignore penetrations that we're moving away from (but always accept zero-length overlap tests)
+ 		{
+ 			// Test if this collision is closer than the previous one
+ 			const float ourEarlyOut = GetEarlyOutFraction();
+@@ -302,7 +303,8 @@ public:
+ 		const uint32 gameData = static_cast<uint32>( m_pShape->GetSubShapeUserData( inResult.mSubShapeID2 ) );
+ 		const uint32 contents = m_pConvexInfo ? m_pConvexInfo->GetContents( gameData ) : CONTENTS_SOLID;
+ 
+-		VJoltAssert( contents & m_ContentsMask );
++		if ( !( contents & m_ContentsMask ) )
++			return;
+ 
+ 		if ( inResult.GetEarlyOutFraction() < GetEarlyOutFraction() )
+ 		{
+@@ -624,14 +626,13 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
+ 	JPH::BoxShape boxShape( halfExtent, kMaxConvexRadius );
+ 
+ 	JPH::CollideShapeSettings settings;
+-	//settings.mMaxSeparationDistance = DIST_EPSILON;
+-	//settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
++	settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
+ 
+ 	ContentsCollector_CollideShape collector( pShape, contentsMask, pConvexInfo );
  	JPH::CollisionDispatch::sCollideShapeVsShape(
  		&boxShape, pShape,
  		JPH::Vec3::sReplicate( 1.0f ), JPH::Vec3::sReplicate( 1.0f ),
 -		JPH::Mat44::sIdentity(), queryTransform,
-+		JPH::Mat44::sTranslation( origin ), queryTransform,	// Portal 2 port: box was tested at the world origin
++		JPH::Mat44::sTranslation( origin ), queryTransform,
  		JPH::SubShapeIDCreator(), JPH::SubShapeIDCreator(),
  		settings, collector );
  
-@@ -784,8 +784,9 @@ static void TraceBase( const Ray_t &ray, uint32 contentsMask, IConvexInfo *pConv
+@@ -643,7 +644,7 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
+ 
+ 	if ( collector.m_DidHit )
+ 	{
+-		JPH::Vec3 normal = -( ( queryTransform.GetRotation() * collector.m_PenetrationAxis ).Normalized() );
++		JPH::Vec3 normal = -( collector.m_PenetrationAxis.Normalized() );
+ 		pTrace->plane.normal = Vector( normal.GetX(), normal.GetY(), normal.GetZ() );
+ 		pTrace->plane.dist = DotProduct( pTrace->endpos, pTrace->plane.normal );
+ 
+@@ -784,8 +785,7 @@ static void TraceBase( const Ray_t &ray, uint32 contentsMask, IConvexInfo *pConv
  	{
  		if ( isCollide )
  		{
 -			// TODO(Slart): This should be CollideBoxVsShape, but I can't remember why it wasn't good enough...
 -			CastBoxVsShape( ray, contentsMask, pConvexInfo, pCollide, collideOrigin, collideAngles, pTrace );
-+			// Portal 2 port: zero-length box overlap tests must collide, not cast,
-+			// or parented SOLID_VPHYSICS triggers never report an overlap.
 +			CollideBoxVsShape( ray, contentsMask, pConvexInfo, pCollide, collideOrigin, collideAngles, pTrace );
  		}
  		else
  		{
 diff --git a/vphysics_jolt/vjolt_controller_player.cpp b/vphysics_jolt/vjolt_controller_player.cpp
-index 9b3a1c0..4395667 100644
+index 9b3a1c0..2842cc6 100644
 --- a/vphysics_jolt/vjolt_controller_player.cpp
 +++ b/vphysics_jolt/vjolt_controller_player.cpp
-@@ -97,21 +97,11 @@ bool JoltPhysicsPlayerController::IsInContact()
+@@ -97,21 +97,10 @@ bool JoltPhysicsPlayerController::IsInContact()
  
  void JoltPhysicsPlayerController::MaxSpeed( const Vector &velocity )
  {
@@ -46,27 +90,99 @@ index 9b3a1c0..4395667 100644
 -	{
 -		m_vMaxSpeed = Abs( velocity );
 -	}
-+	// Uniform per-axis clamp. The upstream direction-projected clamp could
-+	// collapse to ~0 on an axis (stuck on floor bumps/buttons) or let the
-+	// player get launched when jumping off a cube.
-+	const float flMax = Max( velocity.Length(), 100.0f );
-+	m_vMaxSpeed = Vector( flMax, flMax, flMax );
++	// Keep a uniform per-axis limit so horizontal movement can still step over
++	// small vertical bumps/buttons and never collapses to zero or explodes.
++	float flSpeed = Max( velocity.Length(), 100.0f );
++	m_vMaxSpeed = Vector( flSpeed, flSpeed, flSpeed );
  }
  
  //-------------------------------------------------------------------------------------------------
-@@ -424,7 +414,9 @@ void JoltPhysicsPlayerController::OnPostSimulate( float flDeltaTime )
+@@ -422,10 +411,10 @@ void JoltPhysicsPlayerController::OnPostSimulate( float flDeltaTime )
+ {
+ 	m_pCharacter->PostSimulation( vjolt_player_collision_tolerance.GetFloat() );
  
- 	// Calculate effective velocity
+-	// Calculate effective velocity
++	// Calculate effective velocity (use Jolt's post-solver linear velocity to avoid depenetration spikes)
  	Vector vNewPosition = JoltToSource::Distance( m_pCharacter->GetPosition() );
 -	Vector vNewVelocity = ( vNewPosition - m_vOldPosition ) / flDeltaTime;
-+	// Use the character's actual velocity rather than a position delta, which
-+	// spikes when the character is pushed out of penetration (cube-jump launch).
+-	AngularImpulse vAngularImpulse;
 +	Vector vNewVelocity = JoltToSource::Distance( m_pCharacter->GetLinearVelocity() );
- 	AngularImpulse vAngularImpulse;
++	AngularImpulse vAngularImpulse = vec3_origin;
  
  	m_pObject->SetPosition( vNewPosition, QAngle(), false );
+ 	m_pObject->SetVelocity( &vNewVelocity, &vAngularImpulse );
+diff --git a/vphysics_jolt/vjolt_environment.cpp b/vphysics_jolt/vjolt_environment.cpp
+index 036d294..7d395b6 100644
+--- a/vphysics_jolt/vjolt_environment.cpp
++++ b/vphysics_jolt/vjolt_environment.cpp
+@@ -251,7 +251,7 @@ JoltPhysicsEnvironment::~JoltPhysicsEnvironment()
+ 	{
+ 		JPH::Body *pBody = m_PhysicsSystem.GetBodyLockInterfaceNoLock().TryGetBody( m_CachedBodies[ i ] );
+ 		JoltPhysicsObject *pObject = reinterpret_cast< JoltPhysicsObject * >( pBody->GetUserData() );
+-		RemoveBodyAndDeleteObject( pObject );
++		RemoveBodyAndDeleteObject( pObject, false );
+ 	}
+ }
+ 
+@@ -1467,10 +1467,30 @@ void JoltPhysicsEnvironment::RemoveDirtyStaticBody( const JPH::BodyID &id )
+ 
+ //-------------------------------------------------------------------------------------------------
+ 
+-void JoltPhysicsEnvironment::RemoveBodyAndDeleteObject( JoltPhysicsObject *pObject )
++void JoltPhysicsEnvironment::RemoveBodyAndDeleteObject( JoltPhysicsObject *pObject, bool bWakeNearby )
+ {
+ 	JPH::BodyInterface &bodyInterface = m_PhysicsSystem.GetBodyInterfaceNoLock();
++
++	// Jolt does not wake resting bodies when a supporting body is removed (e.g. a disappearing
++	// hard light bridge under a sleeping cube). Wake dynamic bodies in the removed body's bounds.
++	const bool bShouldWake = bWakeNearby && pObject->IsCollisionEnabled() && !pObject->IsTrigger() && pObject->GetBody();
++	JPH::AABox bounds;
++	if ( bShouldWake )
++	{
++		bounds = pObject->GetBody()->GetWorldSpaceBounds();
++		bounds.ExpandBy( JPH::Vec3::sReplicate( 0.5f ) );
++	}
++
+ 	bodyInterface.RemoveBody( pObject->GetBodyID() );
++
++	if ( bShouldWake )
++	{
++		bodyInterface.ActivateBodiesInAABox(
++			bounds,
++			JPH::SpecifiedBroadPhaseLayerFilter( BroadPhaseLayers::MOVING ),
++			JPH::SpecifiedObjectLayerFilter( Layers::MOVING ) );
++	}
++
+ 	delete pObject;
+ }
+ 
+diff --git a/vphysics_jolt/vjolt_environment.h b/vphysics_jolt/vjolt_environment.h
+index 676847e..f36888f 100644
+--- a/vphysics_jolt/vjolt_environment.h
++++ b/vphysics_jolt/vjolt_environment.h
+@@ -171,7 +171,7 @@ public:
+ 
+ private:
+ 
+-	void RemoveBodyAndDeleteObject( JoltPhysicsObject* pObject );
++	void RemoveBodyAndDeleteObject( JoltPhysicsObject* pObject, bool bWakeNearby = true );
+ 	void DeleteDeadObjects();
+ 
+ 	template <typename T>
+diff --git a/vphysics_jolt/vjolt_interface.cpp b/vphysics_jolt/vjolt_interface.cpp
+index 49c6db0..e7d47c9 100644
+--- a/vphysics_jolt/vjolt_interface.cpp
++++ b/vphysics_jolt/vjolt_interface.cpp
+@@ -196,6 +196,6 @@ bool JoltPhysicsInterface::OnAssert( const char *inExpression, const char *inMes
+ {
+ 	const char *message = inMessage ? inMessage : inExpression;
+ 	(void) message;
+-	AssertMsg_Internal( false, inLine, inFile, message );
++	Warning( "%s:%u: Jolt assert failed: %s\n", inFile, inLine, message );
+ 	return false;
+ }
 diff --git a/vphysics_jolt/vjolt_object.cpp b/vphysics_jolt/vjolt_object.cpp
-index b9085ac..a680112 100644
+index b9085ac..1abd21b 100644
 --- a/vphysics_jolt/vjolt_object.cpp
 +++ b/vphysics_jolt/vjolt_object.cpp
 @@ -37,7 +37,7 @@ JoltPhysicsObject::JoltPhysicsObject( JPH::Body *pBody, JoltPhysicsEnvironment *
@@ -74,23 +190,28 @@ index b9085ac..a680112 100644
  	// decide to just read this directly by offsetting by the vtable size
  	// instead of calling GetGameData().
 -	static_assert( offsetof( JoltPhysicsObject, m_pGameData ) == sizeof( void * ) );
-+	static_assert( __builtin_offsetof( JoltPhysicsObject, m_pGameData ) == sizeof( void * ) ); // Source redefines offsetof non-constexpr
++	static_assert( __builtin_offsetof( JoltPhysicsObject, m_pGameData ) == sizeof( void * ) );
  
  	// Set the body's userdata as ourselves
  	pBody->SetUserData( reinterpret_cast<uint64>( this ) );
-@@ -161,6 +161,16 @@ void JoltPhysicsObject::EnableCollisions( bool enable )
+@@ -159,8 +159,21 @@ void JoltPhysicsObject::EnableCollisions( bool enable )
+ {
+ 	// Josh:
  	// When collisions are disabled, they disable for EVERYTHING, including against the world.
++	bool bWasEnabled = m_bCachedCollisionEnabled;
  	m_bCachedCollisionEnabled = enable;
  	UpdateLayer();
 +
-+	// CreateFrictionSnapshot() is a stub, so game code can't find and wake objects
-+	// resting on us. Wake everything touching our bounds when collisions turn off
-+	// (e.g. on-demand cube dropper floors), otherwise they float in mid-air.
-+	if ( !enable )
++	// Wake any sleeping dynamic bodies resting on/near this body when collisions are disabled
++	// (e.g. Portal 2 on-demand cube dropper clip brush turning off).
++	if ( bWasEnabled && !enable && m_pBody && m_pPhysicsSystem )
 +	{
 +		JPH::AABox bounds = m_pBody->GetWorldSpaceBounds();
-+		bounds.ExpandBy( JPH::Vec3::sReplicate( SourceToJolt::Distance( 4.0f ) ) );
-+		m_pPhysicsSystem->GetBodyInterfaceNoLock().ActivateBodiesInAABox( bounds, {}, {} );
++		bounds.ExpandBy( JPH::Vec3::sReplicate( 0.5f ) );
++		m_pPhysicsSystem->GetBodyInterfaceNoLock().ActivateBodiesInAABox(
++			bounds,
++			JPH::SpecifiedBroadPhaseLayerFilter( BroadPhaseLayers::MOVING ),
++			JPH::SpecifiedObjectLayerFilter( Layers::MOVING ) );
 +	}
  }
  
