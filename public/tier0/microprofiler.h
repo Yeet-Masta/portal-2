@@ -31,7 +31,7 @@
 #if defined(_LINUX) || defined( OSX )
 inline int GetTimebaseRegister( void )
 {
-#if defined( __aarch64__ ) || defined( __arm64__ )
+#if !defined( __i386__ ) // x86_64/arm64: "=A" is not EDX:EAX on 64-bit
 	return ( int ) Plat_Rdtsc();
 #else
 	unsigned long long int nRet;
@@ -198,4 +198,4 @@ public:
 #endif
 
 
-#endif
+#endif

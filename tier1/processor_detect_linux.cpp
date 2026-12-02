@@ -13,6 +13,10 @@
 
 #if defined(__aarch64__) || defined(__arm64__)
 #define cpuid(in,a,b,c,d) do { (a)=0; (b)=0; (c)=0; (d)=0; } while(0)
+#elif defined(__x86_64__)
+// 64-bit: pushl/popl do not exist in long mode; use the compiler cpuid helper.
+#include <cpuid.h>
+#define cpuid(in,a,b,c,d) do { unsigned int _a,_b,_c,_d; __cpuid((in),_a,_b,_c,_d); (a)=_a; (b)=_b; (c)=_c; (d)=_d; } while(0)
 #else
 #define cpuid(in,a,b,c,d)												\
 	asm("pushl %%ebx\n\t" "cpuid\n\t" "movl %%ebx,%%esi\n\t" "pop %%ebx": "=a" (a), "=S" (b), "=c" (c), "=d" (d) : "a" (in));

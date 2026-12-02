@@ -796,6 +796,8 @@ extern "C" {
 		return CALL(opendir)( CWrap( name, false ) );
 	}
 
+#if defined( __GLIBC__ ) && !__GLIBC_PREREQ( 2, 33 )
+    // glibc >= 2.33 no longer exports the __xstat family as linkable symbols.
     WRAP(__xstat, int, int __ver, __const char *__filename, struct stat *__stat_buf)
     {
         return CALL(__xstat)( __ver, CWrap( __filename, false), __stat_buf );
@@ -815,6 +817,7 @@ extern "C" {
     {
         return CALL(__lxstat64)( __ver, CWrap( __filename, false), __stat_buf );
     }
+#endif
 
 	WRAP(chmod, int, const char *path, mode_t mode)
 	{

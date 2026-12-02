@@ -13,6 +13,9 @@
 
 #include "tier0/platform.h"
 #include "tier0/dbg.h"
+#if defined( _WIN32 ) && defined( COMPILER_GCC ) && defined( __cplusplus )
+#include <memory> // std::auto_ptr in threadtools.inl (MSVC pulls this in implicitly)
+#endif
 
 #if defined( POSIX ) && !defined( _PS3 ) && !defined( _X360 )
 #include <pthread.h>

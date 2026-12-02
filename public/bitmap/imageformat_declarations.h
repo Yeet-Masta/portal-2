@@ -12,7 +12,7 @@ enum NormalDecodeMode_t
 };
 
 // Forward declaration
-#ifdef _WIN32
+#if defined( _WIN32 ) && defined( COMPILER_MSVC ) // opaque enum forward decls are an MSVC extension
 typedef enum _D3DFORMAT D3DFORMAT;
 typedef enum DXGI_FORMAT;
 #endif

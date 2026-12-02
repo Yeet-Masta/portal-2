@@ -685,6 +685,7 @@ void ThreadSetDebugName( ThreadHandle_t hThread, const char *pszName )
 		{
 			info.dwFlags = 0;
 
+#ifdef COMPILER_MSVC // SEH is MSVC-only; thread naming is a debugger nicety
 			__try
 			{
 				RaiseException(MS_VC_EXCEPTION, 0, sizeof(info) / sizeof(DWORD), (ULONG_PTR *)&info);
@@ -692,6 +693,7 @@ void ThreadSetDebugName( ThreadHandle_t hThread, const char *pszName )
 			__except (EXCEPTION_CONTINUE_EXECUTION)
 			{
 			}
+#endif
 		}
 	}
 #endif

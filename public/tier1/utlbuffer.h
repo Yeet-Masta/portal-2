@@ -110,7 +110,7 @@ typedef unsigned short ushort;
 template < class A >
 static const char *GetFmtStr( int nRadix = 10, bool bPrint = true ) { Assert( 0 ); return ""; }
 
-#if defined(__clang__) || ( defined(__GNUC__) && __GNUC_MINOR__ >= 4 )
+#if defined(__clang__) || ( defined(__GNUC__) && ( __GNUC__ > 4 || __GNUC_MINOR__ >= 4 ) )
 #define STATIC_ARG
 #else
 #define STATIC_ARG static

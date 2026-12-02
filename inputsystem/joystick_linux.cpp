@@ -445,12 +445,12 @@ void CInputSystem::JoystickAxisMotion( int joystickId, int axis, int value )
 	if ( buttonCode != BUTTON_CODE_NONE )
 	{
 		int keyIndex = buttonCode - JOYSTICK_FIRST_AXIS_BUTTON;
-		buttonCode = buttonCode + joystickIndex * JOYSTICK_AXIS_BUTTON_COUNT;
+		buttonCode = (ButtonCode_t)( buttonCode + joystickIndex * JOYSTICK_AXIS_BUTTON_COUNT );
 
 		if ( value == 0 && m_appXKeys[joystickIndex][keyIndex].repeats == 0 &&
 		     alternateButtonCode != BUTTON_CODE_NONE )
 		{
-			buttonCode = alternateButtonCode + joystickIndex * JOYSTICK_AXIS_BUTTON_COUNT;
+			buttonCode = (ButtonCode_t)( alternateButtonCode + joystickIndex * JOYSTICK_AXIS_BUTTON_COUNT );
 			keyIndex = alternateButtonCode - JOYSTICK_FIRST_AXIS_BUTTON;
 		}
 

@@ -836,8 +836,13 @@ int CrawlStack_StackWalk64( CONTEXT *pExceptionContext, void **pReturnAddressesO
 
 	STACKFRAME64 sfFrame = { 0 }; //memset(&sfFrame, 0x0, sizeof(sfFrame));
 	sfFrame.AddrPC.Mode = sfFrame.AddrFrame.Mode = AddrModeFlat;
+#if defined( _WIN64 )
+	sfFrame.AddrPC.Offset = currentContext.Rip;
+	sfFrame.AddrFrame.Offset = currentContext.Rbp;
+#else
 	sfFrame.AddrPC.Offset = currentContext.Eip;	
 	sfFrame.AddrFrame.Offset = currentContext.Ebp;
+#endif
 
 	HANDLE hThread = GetCurrentThread();
 
@@ -887,7 +892,7 @@ int GetCallStack( void **pReturnAddressesOut, int iArrayCount, int iSkipCount )
 		return AppendParentStackTrace( pReturnAddressesOut, iArrayCount, iRetVal );
 	}
 #endif
-#if defined( USE_STACKWALK64 )
+#if defined( USE_STACKWALK64 ) && defined( COMPILER_MSVC ) // needs SEH
 	if( s_HelperFunctions.m_pStackWalk64 != StackWalk64_DummyFn )
 	{
 		int iInOutArrayCount = iArrayCount; //array count becomes both input and output with exception handler version

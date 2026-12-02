@@ -698,19 +698,34 @@ int main( int argc, char *argv[] )
 #include <unistd.h>
 
 #include <sys/ucontext.h>
+#include <stdint.h>
+#include <dlfcn.h>
 static void CrashHandler( int sig, siginfo_t *si, void *uctx )
 {
 	void *frames[64];
 	int n = backtrace( frames, 64 );
 	ucontext_t *uc = (ucontext_t *)uctx;
+#if defined( OSX ) && ( defined( __aarch64__ ) || defined( __arm64__ ) )
 	uintptr_t pc = uc ? (uintptr_t)uc->uc_mcontext->__ss.__pc : 0;
 	uintptr_t lr = uc ? (uintptr_t)uc->uc_mcontext->__ss.__lr : 0;
+#elif defined( OSX )
+	uintptr_t pc = uc ? (uintptr_t)uc->uc_mcontext->__ss.__rip : 0;
+	uintptr_t lr = 0;
+#elif defined( __x86_64__ )
+	uintptr_t pc = uc ? (uintptr_t)uc->uc_mcontext.gregs[REG_RIP] : 0;
+	uintptr_t lr = 0;
+#elif defined( __aarch64__ )
+	uintptr_t pc = uc ? (uintptr_t)uc->uc_mcontext.pc : 0;
+	uintptr_t lr = uc ? (uintptr_t)uc->uc_mcontext.regs[30] : 0;
+#else
+	uintptr_t pc = 0, lr = 0;
+#endif
 	Dl_info dli = {};
 	dladdr( (void *)pc, &dli );
 	fprintf( stderr, "\n=== CRASH SIGNAL %d addr=%p pc=%p (%s + %td) lr=%p ===\n",
 		sig, si ? si->si_addr : NULL, (void *)pc,
 		dli.dli_sname ? dli.dli_sname : "?",
-		dli.dli_saddr ? (ptrdiff_t)(pc - (uintptr_t)dli.dli_saddr) : 0,
+		dli.dli_saddr ? (intptr_t)(pc - (uintptr_t)dli.dli_saddr) : 0,
 		(void *)lr );
 	fflush( stderr );
 	backtrace_symbols_fd( frames, n, STDERR_FILENO );

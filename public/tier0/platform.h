@@ -449,7 +449,9 @@ typedef signed char					int8;
 		typedef int					intp;
 		typedef unsigned int		uintp;
 	#endif
+	#ifndef _WIN32 // MinGW gets HWND from windows.h
 	typedef void *HWND;
+	#endif
 #endif // else COMPILER_MSVC
 
 #if defined(_PS3) && !defined(NO_SIMD)
@@ -791,6 +793,24 @@ typedef void * HINSTANCE;
 	#define DISABLE_VC_WARNING( x )
 	#define DEFAULT_VC_WARNING( x )
 
+	#if defined( _WIN32 )
+		// MinGW-w64: GCC keywords, but PE/COFF needs explicit dllexport/dllimport.
+		#undef DLL_EXPORT
+		#undef DLL_IMPORT
+		#undef DLL_CLASS_EXPORT
+		#undef DLL_CLASS_IMPORT
+		#undef DLL_GLOBAL_EXPORT
+		#undef DLL_GLOBAL_IMPORT
+		#define DLL_EXPORT				extern "C" __declspec( dllexport )
+		#define DLL_IMPORT				extern "C" __declspec( dllimport )
+		#define DLL_CLASS_EXPORT		__declspec( dllexport )
+		#define DLL_CLASS_IMPORT		__declspec( dllimport )
+		#define DLL_GLOBAL_EXPORT		extern __declspec( dllexport )
+		#define DLL_GLOBAL_IMPORT		extern __declspec( dllimport )
+		#undef SELECTANY
+		#define SELECTANY				__attribute__((selectany))
+	#endif
+
 #else
 
 	#define DECL_ALIGN(x)			/* */
@@ -941,6 +961,8 @@ typedef void * HINSTANCE;
 
 	#ifdef PLATFORM_OSX
 		#define mallocsize( _p )	( malloc_size( _p ) )
+	#elif defined( _WIN32 )
+		#define mallocsize( _p )	( _msize( _p ) )
 	#else
 		#define mallocsize( _p )	( malloc_usable_size( _p ) )
 	#endif
@@ -1537,6 +1559,8 @@ inline uint64 Plat_Rdtsc()
 {
 #if defined( _X360 )
 	return ( uint64 )__mftb32();
+#elif defined( _WIN64 ) && defined( COMPILER_GCC )
+	return ( uint64 )__builtin_ia32_rdtsc();
 #elif defined( _WIN64 )
 	return ( uint64 )__rdtsc();
 #elif defined( _WIN32 )

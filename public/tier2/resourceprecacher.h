@@ -158,7 +158,7 @@ public:													\
 // Resource precache definitions
 // NOTE: PRECACHE_INDEX_CONDITIONAL doesn't initialize the index to 0
 // on the assumption that some other conditional will
-#ifdef _WIN64
+#if defined( _WIN64 ) && defined( COMPILER_MSVC ) // 64-bit Linux/macOS/MinGW ports only pass int model indices here
 #error "PRECACHE_INDEX and PRECACHE_INDEX_CONDITIONAL won't work in 64 bit because the old-school particle mgr is sending ptr data types into here. Hopefully the old-school particle mgr will die before this is an issue."
 #endif
 

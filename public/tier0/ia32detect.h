@@ -12,6 +12,9 @@
 extern "C" void __cpuid(int* CPUInfo, int InfoType);
 #pragma intrinsic (__cpuid)
 #endif
+#if defined( COMPILER_GCC ) && ( defined( __i386__ ) || defined( __x86_64__ ) )
+#include <cpuid.h>
+#endif
 /*
     This section from http://iss.cs.cornell.edu/ia32.htm
 
@@ -132,6 +135,11 @@ public:
 
 #ifdef COMPILER_MSVC64
 			__cpuid((int *) (d + (i-1) * 4), i);
+#elif defined( COMPILER_GCC )
+			{
+				uint32 *t = d + (i - 1) * 4;
+				__cpuid( i, t[0], t[1], t[2], t[3] );
+			}
 
 #else
 			uint32 *t = d + (i - 1) * 4;
@@ -247,6 +255,16 @@ private:
 		__cpuid(data, 0);
 		m = data[0];
 		vendor_name = s1;
+#elif defined( COMPILER_GCC )
+		uint32 regs[4];
+		tchar s1[13];
+		__cpuid( 0, regs[0], regs[1], regs[2], regs[3] ); // eax, ebx, ecx, edx
+		m = regs[0];
+		memcpy( s1 + 0, &regs[1], 4 );
+		memcpy( s1 + 4, &regs[3], 4 );
+		memcpy( s1 + 8, &regs[2], 4 );
+		s1[12] = '\0';
+		vendor_name = s1;
 #else
 		tchar s1[13];
 
@@ -291,6 +309,8 @@ private:
 		{
 #ifdef COMPILER_MSVC64
 			__cpuid((int *) d, 2);
+#elif defined( COMPILER_GCC )
+			__cpuid( 2, d[0], d[1], d[2], d[3] );
 #else
 			__asm
 			{
@@ -338,6 +358,11 @@ private:
 		int data[4];
 		__cpuid(data, 0x80000000);
 		m = data[0];
+#elif defined( COMPILER_GCC )
+		{
+			uint32 b, c, dd;
+			__cpuid( 0x80000000, m, b, c, dd );
+		}
 #else
 		__asm
 		{
@@ -357,6 +382,8 @@ private:
 
 #ifdef COMPILER_MSVC64
 				__cpuid((int *) (d + (i - 0x80000001) * 4), i);
+#elif defined( COMPILER_GCC )
+				__cpuid( i, t[0], t[1], t[2], t[3] );
 #else
 				__asm
 				{

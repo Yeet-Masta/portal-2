@@ -22,7 +22,7 @@ static const uint32 _sincos_inv_masks[] = { (uint32)~0x0, (uint32)0x0 };
 // Macros and constants required by some of the SSE assembly:
 //-----------------------------------------------------------------------------
 
-#ifdef _WIN32
+#if defined( _WIN32 ) && !defined( COMPILER_GCC ) // MinGW uses the GCC asm paths
 	#define _PS_EXTERN_CONST(Name, Val) \
 		const __declspec(align(16)) float _ps_##Name[4] = { Val, Val, Val, Val }
 
@@ -34,7 +34,7 @@ static const uint32 _sincos_inv_masks[] = { (uint32)~0x0, (uint32)0x0 };
 
 	#define _PS_CONST(Name, Val) \
 		static const __declspec(align(16)) float _ps_##Name[4] = { Val, Val, Val, Val }
-#elif POSIX
+#elif defined( POSIX ) || defined( COMPILER_GCC )
 	#define _PS_EXTERN_CONST(Name, Val) \
 		const float _ps_##Name[4] __attribute__((aligned(16))) = { Val, Val, Val, Val }
 
@@ -88,9 +88,9 @@ float FASTCALL _SSE_VectorNormalize (Vector& vec)
 
 	// NOTE: This is necessary to prevent an memory overwrite...
 	// sice vec only has 3 floats, we can't "movaps" directly into it.
-#ifdef _WIN32
+#if defined( _WIN32 ) && !defined( COMPILER_GCC ) // MinGW uses the GCC asm paths
 	__declspec(align(16)) float result[4];
-#elif POSIX
+#elif defined( POSIX ) || defined( COMPILER_GCC )
 	 float result[4] __attribute__((aligned(16)));
 #endif
 
@@ -102,7 +102,7 @@ float FASTCALL _SSE_VectorNormalize (Vector& vec)
 	// be much of a performance win, considering you will very likely miss 3 branch predicts in a row.
 	if ( v[0] || v[1] || v[2] )
 	{
-#ifdef _WIN32
+#if defined( _WIN32 ) && !defined( COMPILER_GCC ) // MinGW uses the GCC asm paths
 	_asm
 		{
 			mov			eax, v
@@ -127,7 +127,7 @@ float FASTCALL _SSE_VectorNormalize (Vector& vec)
 			mulps		xmm4, xmm1			// r4 = vx * 1/radius, vy * 1/radius, vz * 1/radius, X
 			movaps		[edx], xmm4			// v = vx * 1/radius, vy * 1/radius, vz * 1/radius, X
 		}
-#elif POSIX
+#elif defined( POSIX ) || defined( COMPILER_GCC )
 		__asm__ __volatile__(
 #ifdef ALIGNED_VECTOR
             "movaps          %2, %%xmm4 \n\t"
@@ -164,7 +164,7 @@ float FASTCALL _SSE_VectorNormalize (Vector& vec)
 }
 
 
-#ifdef _WIN32
+#if defined( _WIN32 ) && !defined( COMPILER_GCC ) // MinGW uses the GCC asm paths
 void FastSinCos( float x, float* s, float* c )  // any x
 {
 	float t4, t8, t12;
@@ -338,7 +338,7 @@ void FastSinCos( float x, float* s, float* c )  // any x
 #endif
 
 
-#ifdef POSIX
+#if defined( POSIX ) || defined( COMPILER_GCC )
 //#define _PS_CONST(Name, Val) static const ALIGN16 float _ps_##Name[4] ALIGN16_POST = { Val, Val, Val, Val }
 #define _PS_CONST_TYPE(Name, Type, Val) static const ALIGN16 Type _ps_##Name[4] ALIGN16_POST = { Val, Val, Val, Val }
 
@@ -382,7 +382,7 @@ typedef __m64 v2si;   // vector of 2 int (mmx)
 
 float FastCos( float x )  
 {
-#ifdef _WIN32
+#if defined( _WIN32 ) && !defined( COMPILER_GCC ) // MinGW uses the GCC asm paths
 	float temp;
 	__asm
 	{
@@ -431,7 +431,7 @@ float FastCos( float x )
 		movss   x,    xmm0
 		
 	}
-#elif POSIX
+#elif defined( POSIX ) || defined( COMPILER_GCC )
 	
 	v4sf xmm1, xmm2 = _mm_setzero_ps(), xmm3, y;
 	v2si mm0, mm1, mm2, mm3;
@@ -538,7 +538,7 @@ void VectorTransformSSE(const float *in1, const matrix3x4_t& in2, float *out1)
 	Assert( s_bMathlibInitialized );
 	Assert( in1 != out1 );
 
-#ifdef _WIN32
+#if defined( _WIN32 ) && !defined( COMPILER_GCC ) // MinGW uses the GCC asm paths
 	__asm
 	{
 		mov eax, in1;
@@ -592,7 +592,7 @@ void VectorRotateSSE( const float *in1, const matrix3x4_t& in2, float *out1 )
 	Assert( s_bMathlibInitialized );
 	Assert( in1 != out1 );
 
-#ifdef _WIN32
+#if defined( _WIN32 ) && !defined( COMPILER_GCC ) // MinGW uses the GCC asm paths
 	__asm
 	{
 		mov eax, in1;
@@ -638,7 +638,7 @@ void VectorRotateSSE( const float *in1, const matrix3x4_t& in2, float *out1 )
 #endif
 }
 
-#ifdef _WIN32
+#if defined( _WIN32 ) && !defined( COMPILER_GCC ) // MinGW uses the GCC asm paths
 void _declspec(naked) _SSE_VectorMA( const float *start, float scale, const float *direction, float *dest )
 {
 	// FIXME: This don't work!! It will overwrite memory in the write to dest
@@ -669,7 +669,7 @@ void _declspec(naked) _SSE_VectorMA( const float *start, float scale, const floa
 }
 #endif
 
-#ifdef _WIN32
+#if defined( _WIN32 ) && !defined( COMPILER_GCC ) // MinGW uses the GCC asm paths
 #ifdef PFN_VECTORMA
 void _declspec(naked) __cdecl _SSE_VectorMA( const Vector &start, float scale, const Vector &direction, Vector &dest )
 {

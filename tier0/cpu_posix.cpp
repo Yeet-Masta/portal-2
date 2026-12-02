@@ -7,7 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/types.h>
+#ifdef OSX
 #include <sys/sysctl.h>
+#endif
 #include <sys/time.h>
 #include <unistd.h>
 #include <tier0/platform.h>
@@ -15,6 +17,11 @@
 
 #if defined( __aarch64__ ) || defined( __arm64__ )
 #define rdtsc(x) (x) = Plat_Rdtsc()
+#elif defined( __x86_64__ )
+// "=A" only means EDX:EAX on 32-bit x86; on x86_64 it picks RAX *or* RDX,
+// silently dropping the high half (LP64 trap).
+#define rdtsc(x) \
+	do { uint32 _lo, _hi; __asm__ __volatile__ ("rdtsc" : "=a" (_lo), "=d" (_hi)); (x) = ( (uint64)_hi << 32 ) | _lo; } while (0)
 #else
 #define rdtsc(x) \
 	__asm__ __volatile__ ("rdtsc" : "=A" (x))

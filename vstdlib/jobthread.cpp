@@ -1152,7 +1152,7 @@ void CThreadPool::Distribute( bool bDistribute, int *pAffinityTable )
 	else
 	{
 #if defined( _WIN32 )
-		DWORD dwProcessAffinity, dwSystemAffinity;
+		DWORD_PTR dwProcessAffinity, dwSystemAffinity; // 64-bit: DWORD_PTR masks
 		if ( GetProcessAffinityMask( GetCurrentProcess(), &dwProcessAffinity, &dwSystemAffinity ) )
 		{
 			for ( int i = 0; i < m_Threads.Count(); i++ )
@@ -1519,7 +1519,7 @@ void RunThreadPoolTests()
 	int32 mask1=-1;
 #ifdef _WIN32
 	int32 mask2 = -1;
-	GetProcessAffinityMask( GetCurrentProcess(), (DWORD *) &mask1, (DWORD *) &mask2 );
+	{ DWORD_PTR m1_ = 0, m2_ = 0; GetProcessAffinityMask( GetCurrentProcess(), &m1_, &m2_ ); mask1 = (int32)m1_; mask2 = (int32)m2_; } // 64-bit: masks are DWORD_PTR
 #endif
 	Msg( "ThreadPoolTest: Job distribution speed\n" );
 	for ( int i = 0; i < 2; i++ )
@@ -1586,7 +1586,7 @@ void RunThreadPoolTests()
 		}
 	}
 #ifdef _WIN32
-	GetProcessAffinityMask( GetCurrentProcess(), (DWORD *) &mask1, (DWORD *) &mask2 );
+	{ DWORD_PTR m1_ = 0, m2_ = 0; GetProcessAffinityMask( GetCurrentProcess(), &m1_, &m2_ ); mask1 = (int32)m1_; mask2 = (int32)m2_; } // 64-bit: masks are DWORD_PTR
 #endif
 
 	ThreadPoolTest::TestForcedExecute();

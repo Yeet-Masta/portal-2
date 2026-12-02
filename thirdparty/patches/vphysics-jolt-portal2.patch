@@ -1,0 +1,97 @@
+diff --git a/vphysics_jolt/vjolt_collide_trace.cpp b/vphysics_jolt/vjolt_collide_trace.cpp
+index 30468b4..30ea196 100644
+--- a/vphysics_jolt/vjolt_collide_trace.cpp
++++ b/vphysics_jolt/vjolt_collide_trace.cpp
+@@ -631,7 +631,7 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
+ 	JPH::CollisionDispatch::sCollideShapeVsShape(
+ 		&boxShape, pShape,
+ 		JPH::Vec3::sReplicate( 1.0f ), JPH::Vec3::sReplicate( 1.0f ),
+-		JPH::Mat44::sIdentity(), queryTransform,
++		JPH::Mat44::sTranslation( origin ), queryTransform,	// Portal 2 port: box was tested at the world origin
+ 		JPH::SubShapeIDCreator(), JPH::SubShapeIDCreator(),
+ 		settings, collector );
+ 
+@@ -784,8 +784,9 @@ static void TraceBase( const Ray_t &ray, uint32 contentsMask, IConvexInfo *pConv
+ 	{
+ 		if ( isCollide )
+ 		{
+-			// TODO(Slart): This should be CollideBoxVsShape, but I can't remember why it wasn't good enough...
+-			CastBoxVsShape( ray, contentsMask, pConvexInfo, pCollide, collideOrigin, collideAngles, pTrace );
++			// Portal 2 port: zero-length box overlap tests must collide, not cast,
++			// or parented SOLID_VPHYSICS triggers never report an overlap.
++			CollideBoxVsShape( ray, contentsMask, pConvexInfo, pCollide, collideOrigin, collideAngles, pTrace );
+ 		}
+ 		else
+ 		{
+diff --git a/vphysics_jolt/vjolt_controller_player.cpp b/vphysics_jolt/vjolt_controller_player.cpp
+index 9b3a1c0..4395667 100644
+--- a/vphysics_jolt/vjolt_controller_player.cpp
++++ b/vphysics_jolt/vjolt_controller_player.cpp
+@@ -97,21 +97,11 @@ bool JoltPhysicsPlayerController::IsInContact()
+ 
+ void JoltPhysicsPlayerController::MaxSpeed( const Vector &velocity )
+ {
+-	Vector vCurrentVelocity;
+-	m_pObject->GetVelocity( &vCurrentVelocity, nullptr );
+-
+-	Vector vDirection = velocity;
+-	float flLength = VectorNormalize( vDirection ); // Normalizes in place.
+-
+-	float flDot = DotProduct( vDirection, vCurrentVelocity );
+-	if ( flDot > 0 )
+-	{
+-		m_vMaxSpeed = Abs( velocity - ( vDirection * flDot * flLength ) );
+-	}
+-	else
+-	{
+-		m_vMaxSpeed = Abs( velocity );
+-	}
++	// Uniform per-axis clamp. The upstream direction-projected clamp could
++	// collapse to ~0 on an axis (stuck on floor bumps/buttons) or let the
++	// player get launched when jumping off a cube.
++	const float flMax = Max( velocity.Length(), 100.0f );
++	m_vMaxSpeed = Vector( flMax, flMax, flMax );
+ }
+ 
+ //-------------------------------------------------------------------------------------------------
+@@ -424,7 +414,9 @@ void JoltPhysicsPlayerController::OnPostSimulate( float flDeltaTime )
+ 
+ 	// Calculate effective velocity
+ 	Vector vNewPosition = JoltToSource::Distance( m_pCharacter->GetPosition() );
+-	Vector vNewVelocity = ( vNewPosition - m_vOldPosition ) / flDeltaTime;
++	// Use the character's actual velocity rather than a position delta, which
++	// spikes when the character is pushed out of penetration (cube-jump launch).
++	Vector vNewVelocity = JoltToSource::Distance( m_pCharacter->GetLinearVelocity() );
+ 	AngularImpulse vAngularImpulse;
+ 
+ 	m_pObject->SetPosition( vNewPosition, QAngle(), false );
+diff --git a/vphysics_jolt/vjolt_object.cpp b/vphysics_jolt/vjolt_object.cpp
+index b9085ac..a680112 100644
+--- a/vphysics_jolt/vjolt_object.cpp
++++ b/vphysics_jolt/vjolt_object.cpp
+@@ -37,7 +37,7 @@ JoltPhysicsObject::JoltPhysicsObject( JPH::Body *pBody, JoltPhysicsEnvironment *
+ 	// Assert that m_pGameData is the first element, some games
+ 	// decide to just read this directly by offsetting by the vtable size
+ 	// instead of calling GetGameData().
+-	static_assert( offsetof( JoltPhysicsObject, m_pGameData ) == sizeof( void * ) );
++	static_assert( __builtin_offsetof( JoltPhysicsObject, m_pGameData ) == sizeof( void * ) ); // Source redefines offsetof non-constexpr
+ 
+ 	// Set the body's userdata as ourselves
+ 	pBody->SetUserData( reinterpret_cast<uint64>( this ) );
+@@ -161,6 +161,16 @@ void JoltPhysicsObject::EnableCollisions( bool enable )
+ 	// When collisions are disabled, they disable for EVERYTHING, including against the world.
+ 	m_bCachedCollisionEnabled = enable;
+ 	UpdateLayer();
++
++	// CreateFrictionSnapshot() is a stub, so game code can't find and wake objects
++	// resting on us. Wake everything touching our bounds when collisions turn off
++	// (e.g. on-demand cube dropper floors), otherwise they float in mid-air.
++	if ( !enable )
++	{
++		JPH::AABox bounds = m_pBody->GetWorldSpaceBounds();
++		bounds.ExpandBy( JPH::Vec3::sReplicate( SourceToJolt::Distance( 4.0f ) ) );
++		m_pPhysicsSystem->GetBodyInterfaceNoLock().ActivateBodiesInAABox( bounds, {}, {} );
++	}
+ }
+ 
+ void JoltPhysicsObject::EnableGravity( bool enable )

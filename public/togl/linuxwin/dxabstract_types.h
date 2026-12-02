@@ -68,7 +68,7 @@ typedef void* VD3DHANDLE;
 #if !defined(_WINNT_)
 
 	typedef int INT;
-#if defined(OSX) && defined(PLATFORM_64BITS)
+#if defined(PLATFORM_64BITS) && defined(POSIX) // LP64: long is 8 bytes, D3D LONG/ULONG/HRESULT are 32-bit
 	typedef unsigned int ULONG;
 	typedef int LONG;
 #else
@@ -82,7 +82,7 @@ typedef void* VD3DHANDLE;
 	typedef unsigned short WORD;
 	typedef long long LONGLONG;
 	typedef unsigned int UINT;
-#if defined(OSX) && defined(PLATFORM_64BITS)
+#if defined(PLATFORM_64BITS) && defined(POSIX) // LP64: long is 8 bytes, D3D LONG/ULONG/HRESULT are 32-bit
 	typedef int HRESULT;
 #else
 	typedef long HRESULT;

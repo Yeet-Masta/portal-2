@@ -979,7 +979,7 @@ void CVideoMode_Common::DrawNullBackground( void *hHDC, int w, int h )
 #if !defined( _WIN32 ) && !defined( _PS3 )
 
 typedef unsigned char BYTE;
-#if !defined(OSX) || !defined(PLATFORM_64BITS)
+#if !defined(PLATFORM_64BITS) // LP64: LONG/ULONG come from dxabstract_types.h as 32-bit
 typedef signed long LONG;
 typedef unsigned long ULONG;
 #endif

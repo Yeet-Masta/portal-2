@@ -17,12 +17,14 @@
 #ifdef _WIN64
 // Set the new-style define that indicates a a 64-bit Windows PC
 #define PLATFORM_WINDOWS_PC64 1
+#ifndef __MINGW32__ // MinGW's winnt.h already provides it
 LONGLONG
 FORCEINLINE
 InterlockedExchangeAdd64(
 						 __inout LONGLONG volatile *Addend,
 						 __in    LONGLONG Value
 						 );
+#endif
 #else
 // Set the new-style define that indicates a a 32-bit Windows PC
 #define PLATFORM_WINDOWS_PC32 1
