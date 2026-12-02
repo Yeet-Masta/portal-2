@@ -42,7 +42,8 @@ CPortalLeaderboardManager::~CPortalLeaderboardManager()
 	m_leaderboards.PurgeAndDeleteElements();
 	m_pCurrentLeaderbaord = NULL;
 
-	m_pKVChallengeMapNames->deleteThis();
+	if ( m_pKVChallengeMapNames )
+		m_pKVChallengeMapNames->deleteThis();
 	m_pKVChallengeMapNames = NULL;
 }
 
