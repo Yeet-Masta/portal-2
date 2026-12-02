@@ -302,6 +302,7 @@ def ensure_responserules():
         rc = subprocess.run(["git", "-C", str(RR_DIR), "apply", "--reverse", "--check", str(RR_PATCH)],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
         if rc != 0:
+            subprocess.check_call(["git", "-C", str(RR_DIR), "checkout", "-q", "--", "."])
             print("Applying thirdparty/patches/responserules-runtime-portal2.patch ...")
             subprocess.check_call(["git", "-C", str(RR_DIR), "apply", str(RR_PATCH)])
 
@@ -322,6 +323,8 @@ def ensure_jolt():
     rc = subprocess.run(["git", "-C", str(JOLT_DIR), "apply", "--reverse", "--check", str(JOLT_PATCH)],
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
     if rc != 0:
+        # Patch changed since the clone was patched: start from the pinned commit again.
+        subprocess.check_call(["git", "-C", str(JOLT_DIR), "checkout", "-q", "--", "."])
         print("Applying thirdparty/patches/vphysics-jolt-portal2.patch ...")
         subprocess.check_call(["git", "-C", str(JOLT_DIR), "apply", str(JOLT_PATCH)])
 
