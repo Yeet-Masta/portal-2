@@ -172,7 +172,8 @@ bool VoiceRecord_DSound::Init(int sampleRate)
 	if(!createFn)
 		goto HandleError;
 
-	const GUID FAR *pGuid = &DSDEVID_DefaultVoiceCapture;
+	const GUID FAR *pGuid; // GCC: goto HandleError may not cross an initialization
+	pGuid = &DSDEVID_DefaultVoiceCapture;
 	if ( IsRunningWindows7() )
 	{
 		pGuid = NULL;

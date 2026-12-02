@@ -82,6 +82,7 @@ PLATFORMS = {
         "arch_flags": ["-m64", "-msse2", "-msse3", "-mssse3"],
         "pic": ["-fPIC"],
         "strip_defines": [],
+        "strip_include_dirs": [],
         "dll_ext": ".so", "exe_name": "portal2_linux", "exe_ext": "",
         "tier_prefix": "lib",   # libtier0.so / libvstdlib.so like Valve's Linux builds
         "base_sys_libs": ["dl", "pthread", "rt", "m"],
@@ -108,6 +109,9 @@ PLATFORMS = {
         # 32-bit time_t is rejected by the Win64 CRT (filesystem_stdio.vpc sets it)
         # Lint-style poison defines (strncpy=use_Q_strncpy_instead, ...) break the
         # CRT headers under GCC; MSVC only escaped them through precompiled headers.
+        # The bundled 2010 DirectX SDK headers (dx9sdk/, common/dx11sdk/) clash with
+        # MinGW's own, newer DirectX headers; MinGW always uses its own.
+        "strip_include_dirs": ["dx9sdk/include", "common/dx11sdk"],
         "strip_defines": ["_USE_32BIT_TIME_T", "fopen", "strncpy", "_snprintf", "sprintf", "strcpy", "strcat", "vsprintf", "_vsnprintf"],
         "dll_ext": ".dll", "exe_name": "portal2", "exe_ext": ".exe",
         "tier_prefix": "",
@@ -619,6 +623,8 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
     includes = list(BASE_INCLUDES) + vpc_data["includes"] + [str(ROOT / i) for i in cfg.get("includes", [])]
     if cfg.get("vpc"):
         includes.insert(0, str((ROOT / cfg["vpc"]).parent))
+    strip_dirs = [str(ROOT / d) for d in P["strip_include_dirs"]]
+    includes = [i for i in includes if not any(os.path.normpath(i).startswith(sd) for sd in strip_dirs)]
 
     target_obj_dir = OBJ_DIR / name
     tasks = []
@@ -988,10 +994,15 @@ def make_targets():
             "undefines": PUZZLEMAKER_FIX,
             "includes": ["engine", "engine/audio", "engine/audio/private", "engine/audio/public", "thirdparty/bzip2"],
             # bink.cpp: no Bink SDK -> g_pBIK stays NULL (AGENTS.md invariant #5)
-            "exclude_basenames": ["snd_dev_direct.cpp", "snd_dev_wave.cpp", "voice_mixer_controls.cpp", "voice_record_dsound.cpp", "snd_dev_openal.cpp", "bink.cpp"],
+            "exclude_basenames": ["snd_dev_openal.cpp", "bink.cpp"],
             "libs": ["tier0", "vstdlib", "togl", "steam_api", "appframework", "tier1", "tier2", "tier3", "interfaces", "mathlib", "bitmap", "vtf", "vpklib", "dmxloader", "vgui_controls", "matsys_controls", "videocfg", "SDL2", "jpeg"],
-            "sys_libs": ["z", "bz2", "curl"],
-            "linux": {"sys_libs": ["uuid"]},
+            "sys_libs": ["z", "bz2"],
+            # DirectSound / waveOut / mixer-control / DSound voice capture are Windows-only
+            "linux": {"sys_libs": ["curl", "uuid"],
+                      "exclude_basenames": ["snd_dev_direct.cpp", "snd_dev_wave.cpp", "voice_mixer_controls.cpp", "voice_record_dsound.cpp"]},
+            # downloadthread.cpp uses WinINet on Windows; audio is DirectSound/WASAPI
+            "windows": {"libs": ["bz2"], "extra_files": ["public/crtmemdebug.cpp"],
+                        "sys_libs": ["iphlpapi", "ksuser", "wininet", "dsound", "dxguid", "d3d9", "d3dx9_43", "xinput", "dinput8", "rpcrt4", "shlwapi", "mpr"]},
         },
         "responserules": {
             "type": "static", "out": ("lib", "responserules"), "extra_files": rr_sources(),
@@ -1005,6 +1016,7 @@ def make_targets():
         "matchmaking": {
             "type": "dylib", "vpc": "matchmaking/matchmaking_portal2.vpc", "out": ("game", "matchmaking"),
             "defines": ["MATCHMAKING_DLL", "NO_STEAM"],
+            "windows": {"defines": ["SOURCE_NO_MINMAX_MACROS"]},
             "includes": ["matchmaking", "matchmaking/portal2", "common/xlast_portal2"],
             "libs": ["tier0", "vstdlib", "steam_api", "matchmakingbase", "tier1", "tier2", "tier3", "interfaces", "mathlib", "vgui_controls"],
         },

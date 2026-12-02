@@ -632,7 +632,8 @@ bool CL_ProcessPacketEntities ( SVC_PacketEntities *entmsg )
 		GetBaseLocalClient().CopyEntityBaseline( entmsg->m_nBaseline, nUpdateBaseline );
 
 		// send new baseline acknowledgement(as reliable)
-		GetBaseLocalClient().m_NetChannel->SendNetMsg( CLC_BaselineAck( GetBaseLocalClient().GetServerTickCount(), entmsg->m_nBaseline ), true );
+		CLC_BaselineAck baselineAck( GetBaseLocalClient().GetServerTickCount(), entmsg->m_nBaseline ); // GCC: no temporaries bound to INetMessage&
+		GetBaseLocalClient().m_NetChannel->SendNetMsg( baselineAck, true );
 		
 	}
 

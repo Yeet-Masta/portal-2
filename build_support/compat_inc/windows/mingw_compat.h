@@ -59,6 +59,9 @@ inline DWORD GetCurrentTime() { return GetTickCount(); }
 inline int GetObject( HANDLE h, int c, LPVOID pv ) { return GetObjectA( h, c, pv ); }
 #endif
 
+#ifndef _declspec
+#define _declspec( x ) __declspec( x )	// MSVC accepts the single-underscore spelling
+#endif
 #ifndef __pragma
 #define __pragma( x ) _Pragma( #x )
 #endif

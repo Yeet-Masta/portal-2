@@ -421,7 +421,7 @@ void Sys_Error_Internal( bool bMinidump, const char *error, va_list argsList )
 	if ( bMinidump && !Plat_IsInDebugSession() && !CommandLine()->FindParm( "-nominidumps") )
 	{
 #ifdef WIN32
-	#if defined( NO_STEAM )
+	#if defined( NO_STEAM ) || !defined( COMPILER_MSVC ) // SEH (__try/__except) is MSVC-only
 		WriteMiniDump();
 	#else
 		// MiniDumpWrite() has problems capturing the calling thread's context 

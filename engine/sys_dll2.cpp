@@ -754,7 +754,7 @@ InitReturnVal_t CEngineAPI::Init()
 	m_bRunningSimulation = false;
 
 	// Initialize the FPU control word
-#if defined(WIN32) && !defined( DEDICATED ) && !defined( _X360 )
+#if defined(WIN32) && !defined( DEDICATED ) && !defined( _X360 ) && !defined( COMPILER_GCC ) // x87 fninit; irrelevant for x64 SSE math
 	_asm
 	{
 		fninit
@@ -1436,7 +1436,7 @@ public:
 	void BuildComment( char const *pchSysErrorText )
 	{
 #if !defined( _PS3 )
-#ifdef IS_WINDOWS_PC
+#if defined( IS_WINDOWS_PC ) && defined( COMPILER_MSVC ) // SEH translator is MSVC-only
 		_se_translator_function curfilter = _set_se_translator( &FailSafe );
 #endif
 
@@ -1606,7 +1606,7 @@ public:
 			// Oh oh
 		}
 		
-#ifdef IS_WINDOWS_PC
+#if defined( IS_WINDOWS_PC ) && defined( COMPILER_MSVC ) // SEH translator is MSVC-only
 		_set_se_translator( curfilter );
 #endif
 
@@ -1662,7 +1662,7 @@ int CEngineAPI::Run()
 {
 #ifdef _X360
 	return RunListenServer(); // don't handle exceptions on 360 (because if we do then minidumps won't work at all)
-#elif defined ( _WIN32 )
+#elif defined ( _WIN32 ) && defined( COMPILER_MSVC ) // SEH translator is MSVC-only
 	if ( !Plat_IsInDebugSession() && !CommandLine()->FindParm( "-nominidumps") )
 	{
 		_set_se_translator( WriteMiniDumpUsingExceptionInfo );

@@ -724,7 +724,7 @@ void CMaster::UseDefault ( void )
 	// don't bother with a default, if you can't find a HL2MS give up
 }
 
-#if defined( _WIN32 ) && !defined( _X360 )
+#if defined( _WIN32 ) && !defined( _X360 ) && !defined( __MINGW32__ ) // MinGW: declared by windows.h
 // Instead of including windows.h
 extern "C"
 {

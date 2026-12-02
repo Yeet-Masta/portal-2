@@ -28,3 +28,11 @@ void CL2Cache::Start( void ) {}
 void CL2Cache::End( void ) { m_iL2CacheMissCount = 0; }
 
 #endif
+
+#if defined( _WIN32 ) && defined( __GNUC__ )
+// pme.cpp (P4/K8 performance-monitoring counters) is MSVC inline asm only and
+// is not built on MinGW; keep the exports so engine.dll links.
+#include "tier0/platform.h"
+PLATFORM_INTERFACE void InitPME() {}
+PLATFORM_INTERFACE void ShutdownPME() {}
+#endif
