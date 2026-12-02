@@ -17,6 +17,7 @@ The "Critical Port Invariants" from AGENTS.md are carried over here:
 """
 
 import argparse
+import hashlib
 import concurrent.futures
 import os
 import re
@@ -710,8 +711,25 @@ def compile_one(args):
         rsp = Path(str(obj) + ".rsp")
         rsp.write_text("\n".join(shlex.quote(fwd(a)) for a in cmd[1:]))
         cmd = [cmd[0], f"@{fwd(rsp)}"]
+    h = cmd_hash(args[3])
+    cmd_file = Path(str(obj) + ".cmd")
+    if cmd_file.exists():
+        cmd_file.unlink()
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+    if proc.returncode == 0:
+        cmd_file.write_text(h)
     return src, obj, proc.returncode, proc.stdout, proc.stderr
+
+
+def cmd_hash(cmd) -> str:
+    return hashlib.sha1("\0".join(str(a) for a in cmd).encode("utf-8", "replace")).hexdigest()
+
+
+def read_cmd_hash(obj: Path) -> str:
+    try:
+        return Path(str(obj) + ".cmd").read_text().strip()
+    except OSError:
+        return ""
 
 
 
@@ -783,9 +801,6 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
         dep = target_obj_dir / (str(rel) + ".d")
         objs.append(obj)
 
-        if not force and not needs_rebuild(src, obj, dep):
-            continue
-
         ext = src.suffix.lower()
         as_c_prefixes = cfg.get("c_as_c_prefixes", [])
         force_c = ext == ".c" and any(str(src).startswith(str(ROOT / pfx)) for pfx in as_c_prefixes)
@@ -807,6 +822,9 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
         if not is_c:
             cmd += cfg.get("cxxflags", [])
         cmd += ["-MMD", "-MF", str(dep), "-c", str(src), "-o", str(obj)]
+        # Changed flags/defines/include dirs must recompile even when no file changed.
+        if not force and not needs_rebuild(src, obj, dep) and read_cmd_hash(obj) == cmd_hash(cmd):
+            continue
         tasks.append((src, obj, dep, cmd))
 
     if tasks:
