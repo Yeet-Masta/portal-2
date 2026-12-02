@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guide for AI agents working on this **native 64-bit Linux (x86_64) port of Portal 2**, built from the leaked Portal 2 source tree. Windows x64 is a later goal (see the end); the old macOS ARM64 build (`build_macos.py`, `start-*.sh`) still exists but is not the focus.
+Guide for AI agents working on this **native 64-bit Linux (x86_64) port of Portal 2**, built from the leaked Portal 2 source tree. Windows x64 builds too (native Direct3D 9, see the Windows section); the old macOS ARM64 build (`build_macos.py`, `start-*.sh`) still exists but is not the focus.
 
 ## Current State (read first)
 
@@ -110,12 +110,23 @@ cd build_linux/game
 6. **Renderer**: the D3D9 shader API runs on OpenGL through togl (`togl/linuxwin`, `DX_TO_GL_ABSTRACTION`) with SDL2. `-glmdisablemtgl` was a macOS-only workaround (CGL); it is unnecessary on Linux and harmless if passed.
 7. **Source tree conventions**: many files are CRLF and/or Latin-1. Edit them byte-preserving (don't let a tool convert line endings or re-encode to UTF-8), and keep diffs minimal and gated (`#ifdef`), since several platforms share these files.
 
-## Windows (later)
+## Windows x64 (native Direct3D 9)
 
-- `python3 build.py --platform windows <targets>` cross-compiles with MinGW-w64 (`g++-mingw-w64-x86-64-posix`); SDL2's MinGW SDK is fetched to `build_support/deps/`.
-- Core libs build (tier0, vstdlib, tier1-3, mathlib, steam_api, inputsystem, localize, …). Renderer, engine, client and server are not ported yet.
-- The plan is **native Direct3D 9** (`shaderapidx9`'s D3D path), not togl. Keep new code D3D-friendly and gate GL/togl-only work on `DX_TO_GL_ABSTRACTION`.
-- MSVC-only constructs (SEH, inline asm, `m128_*` unions, ETW, CRT debug hooks) are gated on `COMPILER_MSVC`. MinGW defines `COMPILER_GCC` + `_WIN32`, plus `MSVC` (used in tier0 to mean "Win32 sync primitives").
+- **Build:** `python3 build.py --platform windows all`, cross-compiled on Linux with MinGW-w64 (`g++-mingw-w64-x86-64-posix`, `libz-mingw-w64-dev`). Output goes to `build_windows/game/` (`portal2.exe`, `bin/*.dll`, `portal2/bin/{client,server,matchmaking}.dll`).
+- **Status:** all 52 Windows targets build and link (`portal2.exe`, engine, native D3D9 renderer, client, server, Jolt physics). **Never run on Windows yet.** Test it with retail assets the same way as on Linux: copy or link the retail content next to `portal2.exe`, but never the retail `bin/` folders.
+- **Same code paths as retail Windows:** Win32 windowing and input, **native Direct3D 9** (`shaderapidx9`, `USE_ACTUAL_DX`), DirectSound/WASAPI audio, WinINet downloads, GDI fonts. No SDL and no togl (`togl` is a Linux-only target).
+- **Runtime requirements on the Windows machine:**
+  - `d3dx9_43.dll` (Microsoft DirectX June 2010 runtime; Steam's Portal 2 install provides it).
+  - `libwinpthread-1.dll` is copied into `bin/` and `portal2/bin/` by build.py.
+- **MinGW conventions** (`build_support/compat_inc/windows/mingw_compat.h` is force-included into every file):
+  - It mimics MSVC's precompiled headers: `windows.h` comes first, with `NOMINMAX`, `min`/`max` macros defined after the C++ std headers are pre-included. Targets that use modern C++ (`tier0`, Jolt, `matchmaking`) set `SOURCE_NO_MINMAX_MACROS`.
+  - Win32 A/W macros whose names Source reuses for its own methods (`PostMessage`, `SendMessage`, `GetClassName`, `GetObject`, `CreateFont`, `Yield`, …) are `#undef`'d once and replaced by ANSI forwarders. `MessageBox` stays a macro (vgui's `messagebox.h` undefines it itself).
+  - MinGW uses its own DirectX headers: the bundled `dx9sdk/` and `common/dx11sdk/` include dirs are stripped, and direct includes of them are `#if defined( __MINGW32__ )`-guarded.
+  - Gate MSVC-only constructs on `COMPILER_MSVC` (SEH `__try`/`__except`, `_set_se_translator`, inline `_asm`, `m128_*` unions, ETW, CRT debug hooks, ATL/WMI, the IE HTML window) and give MinGW the portable/POSIX path.
+  - MinGW defines `COMPILER_GCC` + `_WIN32`, plus `MSVC` (used in tier0 to mean "Win32 sync primitives"). Anything else under `#ifdef MSVC` that is really compiler-specific must also check `!defined( COMPILER_GCC )` (e.g. the VScript class-descriptor macros in `public/vscript/ivscript.h`).
+  - Game DLLs link with `-Wl,--allow-multiple-definition`: MinGW/PE emits duplicate (identical) `.weak.*` aliases for weak template definitions.
+- **Windows-only targets** `jpeg` and `bz2` are built from the in-tree `utils/jpeglib` and `utils/bzip2`; zlib comes from `libz-mingw-w64-dev`.
+- **Not built on MinGW:** the P4/K8 PME perf counters (stubbed), proprietary ATI/S3TC texture compressors (the POSIX fallback is used), `coroutine.cpp` (MASM), `memoverride.cpp` (the CRT allocator isn't interposed), the IE/Chrome HTML windows.
 
 ## Git
 

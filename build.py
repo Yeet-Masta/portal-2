@@ -1041,6 +1041,8 @@ def make_targets():
             ],
             "sys_libs": ["z"],
             "linux": {"sys_libs": ["uuid"]},
+            # MinGW/PE: identical .weak.* aliases from weak template definitions collide
+            "windows": {"sys_libs": ["rpcrt4", "winmm"], "ldflags": ["-Wl,--allow-multiple-definition"]},
         },
         "server": {
             "type": "dylib", "vpc": "game/server/server_portal2.vpc", "vpc_conds": {"NO_STEAM": True},
@@ -1062,6 +1064,7 @@ def make_targets():
             ],
             "sys_libs": ["z"],
             "linux": {"sys_libs": ["uuid"]},
+            "windows": {"sys_libs": ["rpcrt4", "winmm"], "ldflags": ["-Wl,--allow-multiple-definition"]},
         },
     }
     for name, cfg in T.items():
@@ -1096,6 +1099,14 @@ def main():
     for d in (BUILD_DIR, LIB_DIR, BIN_DIR, PORTAL2_BIN_DIR):
         d.mkdir(parents=True, exist_ok=True)
 
+
+    if PLATFORM == "windows":
+        # MinGW's posix thread model needs this runtime DLL next to the game DLLs
+        # (portal2.exe loads bin\\launcher.dll with LOAD_WITH_ALTERED_SEARCH_PATH).
+        for d in (BIN_DIR, PORTAL2_BIN_DIR):
+            src = Path("/usr/x86_64-w64-mingw32/lib/libwinpthread-1.dll")
+            if src.exists():
+                shutil.copy2(src, d / src.name)
 
     target_list = ([t for t, c in targets.items() if PLATFORM in c.get("platforms", [PLATFORM])]
                    if "all" in args.targets else args.targets)
