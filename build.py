@@ -326,6 +326,32 @@ def ensure_jolt():
         subprocess.check_call(["git", "-C", str(JOLT_DIR), "apply", str(JOLT_PATCH)])
 
 
+_dir_listing_cache = {}
+
+
+def resolve_case(path: Path) -> Path:
+    """Return the on-disk spelling of path, matching each component case-insensitively."""
+    if path.exists():
+        return path
+    parts = path.parts
+    cur = Path(parts[0])
+    for comp in parts[1:]:
+        cand = cur / comp
+        if not cand.exists():
+            key = str(cur)
+            if key not in _dir_listing_cache:
+                try:
+                    _dir_listing_cache[key] = {n.lower(): n for n in os.listdir(cur)}
+                except OSError:
+                    return path
+            real = _dir_listing_cache[key].get(comp.lower())
+            if real is None:
+                return path
+            cand = cur / real
+        cur = cand
+    return cur
+
+
 def toolchain_has_zlib() -> bool:
     try:
         out = subprocess.run([CXX, "-print-file-name=libz.a"], stdout=subprocess.PIPE,
@@ -721,6 +747,9 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
         if mo not in [f.resolve() for f in files]:
             files.append(mo)
 
+    # VPC file names are often mis-cased; Windows resolves them anyway, so do the
+    # same everywhere to keep cross builds compiling exactly what native ones do.
+    files = list(dict.fromkeys(resolve_case(f) for f in files))
     missing = [f for f in files if not f.exists()]
     if missing:
         print(f"  [WARN] Missing {len(missing)} source files:")
@@ -1090,8 +1119,8 @@ def make_targets():
             "type": "dylib", "vpc": "vgui2/src/vgui_dll.vpc", "out": ("bin", "vgui2"),
             # IE-based embedded browser (COM/ATL): disabled in the port like the Chrome one
             "windows": {"exclude_basenames": ["htmlwindow.cpp"],
-                        "extra_files": ["vgui2/src/system.cpp"],  # Win32 ISystem; missing from vgui_dll.vpc
-                        "sys_libs": ["shlwapi"]},
+                        "libs": ["vgui_surfacelib"],  # Win32 surface.cpp uses its font manager
+                        "sys_libs": ["shlwapi", "winmm"]},
             "libs": ["tier0", "vstdlib", "tier1", "tier2", "tier3", "interfaces", "mathlib", "SDL2"],
         },
         "vguimatsurface": {
