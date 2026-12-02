@@ -39,6 +39,15 @@ RR_COMMIT = "757d6d80cc48df680373f81fd09c7e96a9c6e2cb"
 RR_SUBDIR = "sp/src/responserules/runtime"
 RR_PATCH = ROOT / "thirdparty" / "patches" / "responserules-runtime-portal2.patch"
 
+# zlib for Windows toolchains that ship without it (e.g. w64devkit); MSYS2 and
+# Debian's libz-mingw-w64-dev provide their own libz.a, which is used instead.
+ZLIB_DIR = ROOT / "build_support" / "deps" / "zlib"
+ZLIB_REPO = "https://github.com/madler/zlib"
+ZLIB_TAG = "v1.3.1"
+ZLIB_SOURCES = ["adler32", "compress", "crc32", "deflate", "gzclose", "gzlib", "gzread", "gzwrite",
+                "infback", "inffast", "inflate", "inftrees", "trees", "uncompr", "zutil"]
+BUNDLED_ZLIB = False
+
 JOLT_DIR = ROOT / "thirdparty" / "vphysics-jolt"
 JOLT_REPO = "https://github.com/misyltoad/VPhysics-Jolt"
 JOLT_COMMIT = "4c9016b0426ec5272e7b7b5e16ec7977bae22a9d"
@@ -237,7 +246,7 @@ def find_mingw_toolchain():
             if not HOST_WINDOWS or _is_mingw64(cxx):
                 return cc, cxx, (ar if shutil.which(ar) else "ar")
     hint = ("install MSYS2 and run from a MINGW64/UCRT64 shell:\n"
-            "  pacman -S mingw-w64-x86_64-toolchain mingw-w64-x86_64-zlib git python\n"
+            "  pacman -S mingw-w64-x86_64-toolchain git python\n"
             "(or put a standalone MinGW-w64 x86_64 toolchain on PATH)" if HOST_WINDOWS else
             "install g++-mingw-w64-x86-64-posix and libz-mingw-w64-dev")
     sys.exit("No 64-bit MinGW-w64 toolchain found; " + hint)
@@ -315,6 +324,33 @@ def ensure_jolt():
     if rc != 0:
         print("Applying thirdparty/patches/vphysics-jolt-portal2.patch ...")
         subprocess.check_call(["git", "-C", str(JOLT_DIR), "apply", str(JOLT_PATCH)])
+
+
+def toolchain_has_zlib() -> bool:
+    try:
+        out = subprocess.run([CXX, "-print-file-name=libz.a"], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True).stdout.strip()
+    except OSError:
+        return False
+    return bool(out) and os.path.isabs(out) and os.path.exists(out)
+
+
+def ensure_zlib():
+    """Windows: fetch zlib source (pinned tag) if the MinGW toolchain has no libz.a.
+
+    The 'zlib' target then builds build_windows/lib/libz.a, which -lz picks up
+    because the build's lib dir comes first on the link line.
+    """
+    global BUNDLED_ZLIB
+    if PLATFORM != "windows" or (toolchain_has_zlib() and not os.environ.get("P2_BUNDLED_ZLIB")):
+        return
+    if not (ZLIB_DIR / "zlib.h").exists():
+        print(f"Toolchain has no zlib; fetching zlib {ZLIB_TAG} into {ZLIB_DIR} ...")
+        ZLIB_DIR.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.check_call(["git", "-c", "core.autocrlf=false", "-c", "advice.detachedHead=false", "clone",
+                               "--depth", "1", "--branch", ZLIB_TAG, ZLIB_REPO, str(ZLIB_DIR)])
+    BUNDLED_ZLIB = True
+    BASE_INCLUDES.append(str(ZLIB_DIR))
 
 
 def eval_vpc_cond(expr: str, conds: dict) -> bool:
@@ -902,6 +938,9 @@ def make_targets():
                  "compile_c_as_cpp": True},  # public/jpeglib headers declare extern "C" (Valve built it as C++)
         "bz2": {"type": "static", "vpc": "utils/bzip2/bzip2.vpc", "out": ("lib", "bz2"), "platforms": ["windows"],
                 "exclude_basenames": ["bzip2.c"]},
+        "zlib": {"type": "static", "out": ("lib", "z"), "platforms": ["windows"] if BUNDLED_ZLIB else [],
+                 "no_memoverride": True, "defines": ["SOURCE_NO_MINMAX_MACROS"], "cflags": ["-w"],
+                 "extra_files": [str(ZLIB_DIR / f"{n}.c") for n in ZLIB_SOURCES]},
         "steam_api": {
             "type": "dylib", "out": ("bin", "steam_api", True), "no_memoverride": True,
             "cflags": ["-fvisibility=default"], "extra_files": [S("steam_api_stub.cpp")],
@@ -1170,6 +1209,7 @@ def main():
     configure_platform(args.platform, args.opt)
     ensure_jolt()
     ensure_responserules()
+    ensure_zlib()
 
     targets = make_targets()
 
