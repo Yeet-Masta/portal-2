@@ -568,9 +568,10 @@ def parse_vpc(vpc_path: Path, extra_conds=None):
                 continue
 
             # $Macro
-            m = re.match(r'^\$Macro\s+([A-Za-z0-9_]+)\s+"([^"]*)"', s_no_cond, re.I)
+            # (values may be unquoted: particles.vpc has `$Macro EXTRADEFINES USE_BLOBULATOR`)
+            m = re.match(r'^\$Macro\s+([A-Za-z0-9_]+)\s+(?:"([^"]*)"|([^\s"]+))', s_no_cond, re.I)
             if m:
-                k, v = m.group(1), m.group(2)
+                k, v = m.group(1), m.group(2) if m.group(2) is not None else m.group(3)
                 if k == "SRCDIR":
                     macros[k] = str((cur_dir / v.replace("\\", "/")).resolve())
                 else:
@@ -1134,6 +1135,13 @@ def make_targets():
         "stdshader_dx9": {
             "type": "dylib", "vpc": "materialsystem/stdshaders/stdshader_dx9.vpc", "out": ("bin", "stdshader_dx9"),
             "defines": ["STDSHADER_DX9_DLL_EXPORT", "FAST_MATERIALVAR_ACCESS"],
+            "includes": ["materialsystem/stdshaders", "materialsystem/stdshaders/fxctmp9", "materialsystem/stdshaders/vshtmp9"],
+            "libs": ["tier0", "vstdlib", "tier1", "interfaces", "mathlib", "shaderlib"],
+        },
+        # Debug shaders (DebugLuxels, DebugNormalMap, Fillrate, ...): mat_luxels & co.
+        "stdshader_dbg": {
+            "type": "dylib", "vpc": "materialsystem/stdshaders/stdshader_dbg.vpc", "out": ("bin", "stdshader_dbg"),
+            "defines": ["FAST_MATERIALVAR_ACCESS"],
             "includes": ["materialsystem/stdshaders", "materialsystem/stdshaders/fxctmp9", "materialsystem/stdshaders/vshtmp9"],
             "libs": ["tier0", "vstdlib", "tier1", "interfaces", "mathlib", "shaderlib"],
         },
