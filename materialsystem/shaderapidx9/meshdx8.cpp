@@ -5322,7 +5322,7 @@ void CMeshMgr::FillPreTessPatchIB( CIndexBuffer* pIndexBuffer, int iSubdivLevel,
         if( v != iSubdivLevel - 1 )
         {
             // add a degenerate tri for stripping
-            *pIndices = pIndices[iIndex - 1];
+            *pIndices = pIndices[-1];	// was pIndices[iIndex - 1] with UINT iIndex == 0: wraps to +4G on 64-bit
             pIndices ++;
             *pIndices = ( unsigned short )( ( iSubdivLevel + 1 ) * ( iSubdivLevel - ( v + 1 ) ) );
             pIndices ++;
