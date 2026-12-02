@@ -77,6 +77,12 @@ bool DefaultConditionalSymbolProc( const char *pKey )
 #endif
 	}
 
+	// Steam Deck: newer retail scripts use [$DECK]. This build is never the Deck build.
+	if ( !V_stricmp( pKey, "DECK" ) )
+	{
+		return false;
+	}
+
 	if ( !V_stricmp( pKey, "LOWVIOLENCE" ) )
 	{
 #if defined( _LOWVIOLENCE )
