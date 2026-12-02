@@ -100,7 +100,9 @@ def main():
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)
         if outdir == OUT_WIN:
-            body = f"#include <{target.relative_to(MINGW_INC).as_posix()}>\n"
+            # include_next, not include: on a case-insensitive filesystem (native
+            # Windows builds) <windows.h> would resolve back to this Windows.h alias.
+            body = f"#include_next <{target.relative_to(MINGW_INC).as_posix()}>\n"
         else:
             body = f'#include "{os.path.relpath(target, dst.parent)}"\n'
         dst.write_text(f"{GENERATED_MARK} (case-sensitive filesystem alias)\n{body}")

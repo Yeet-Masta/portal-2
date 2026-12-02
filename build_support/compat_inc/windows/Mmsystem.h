@@ -1,2 +1,2 @@
 // Case-sensitive alias for MinGW cross builds.
-#include <mmsystem.h>
+#include_next <mmsystem.h>
