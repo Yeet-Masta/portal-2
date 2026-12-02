@@ -970,6 +970,11 @@ def make_targets():
         "zlib": {"type": "static", "out": ("lib", "z"), "platforms": ["windows"] if BUNDLED_ZLIB else [],
                  "no_memoverride": True, "defines": ["SOURCE_NO_MINMAX_MACROS"], "cflags": ["-w"],
                  "extra_files": [str(ZLIB_DIR / f"{n}.c") for n in ZLIB_SOURCES]},
+        # Windows engine requires IAvi (sys_dll2.cpp CEngineAPI::Connect); AVI via Video for Windows.
+        "valve_avi": {"type": "dylib", "vpc": "avi/valve_avi.vpc", "out": ("bin", "valve_avi"), "platforms": ["windows"],
+                      "exclude_basenames": ["bink.cpp", "quicktime.cpp"],
+                      "libs": ["tier0", "vstdlib", "tier1", "tier2", "tier3", "interfaces", "mathlib"],
+                      "sys_libs": ["vfw32", "msacm32"]},
         "steam_api": {
             "type": "dylib", "out": ("bin", "steam_api", True), "no_memoverride": True,
             "cflags": ["-fvisibility=default"], "extra_files": [S("steam_api_stub.cpp")],

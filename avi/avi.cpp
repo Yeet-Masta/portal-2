@@ -843,6 +843,7 @@ void CAVIMaterial::RegenerateTextureBits( ITexture *pTexture, IVTFTexture *pVTFT
 	if ( !lpbih )
 		goto AVIMaterialError;
 
+	{	// scope: the gotos below must not jump past these initializations
 	// Set up the pixel writer to write into the VTF texture
 	pixelWriter.SetPixelMemory( pVTFTexture->Format(), 
 		pVTFTexture->ImageData( ), pVTFTexture->RowSizeInBytes( 0 ) );
@@ -905,6 +906,7 @@ void CAVIMaterial::RegenerateTextureBits( ITexture *pTexture, IVTFTexture *pVTFT
 		}
 	}
 	return;
+	}
 
 AVIMaterialError:
 	int nBytes = pVTFTexture->ComputeTotalSize();
