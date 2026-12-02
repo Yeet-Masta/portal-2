@@ -112,7 +112,15 @@ cd build_linux/game
 
 ## Windows x64 (native Direct3D 9)
 
-- **Build:** `python3 build.py --platform windows all`, cross-compiled on Linux with MinGW-w64 (`g++-mingw-w64-x86-64-posix`, `libz-mingw-w64-dev`). Output goes to `build_windows/game/` (`portal2.exe`, `bin/*.dll`, `portal2/bin/{client,server,matchmaking}.dll`).
+- **Build** (output in `build_windows/game/`: `portal2.exe`, `bin/*.dll`, `portal2/bin/{client,server,matchmaking}.dll`):
+  - **On Windows (native MinGW-w64)**: install [MSYS2](https://www.msys2.org/), open the **MINGW64** (or UCRT64) shell, and run:
+    ```bash
+    pacman -S --needed mingw-w64-x86_64-toolchain mingw-w64-x86_64-zlib mingw-w64-x86_64-python git
+    python build.py all            # --platform windows is the default on Windows
+    ```
+    Any x86_64 MinGW-w64 toolchain on `PATH` works too (WinLibs, w64devkit); it needs `gcc`/`g++`/`ar`, `git`, Python 3, and zlib. build.py checks `g++ -dumpmachine` for `x86_64-*-mingw*`. Override with `CC`/`CXX`/`AR` if needed.
+  - **Cross-compiling on Linux**: `python3 build.py --platform windows all` with `g++-mingw-w64-x86-64-posix` and `libz-mingw-w64-dev`.
+  - On a Windows host, build.py passes compile arguments through response files (to stay under the ~32K command-line limit), writes forward-slash paths, parses `C:/...` dependency files, clones the fetched dependencies with `core.autocrlf=false` so the patches apply, and copies `libwinpthread-1.dll` from the active toolchain.
 - **Status:** all 52 Windows targets build and link (`portal2.exe`, engine, native D3D9 renderer, client, server, Jolt physics). **Never run on Windows yet.** Test it with retail assets the same way as on Linux: copy or link the retail content next to `portal2.exe`, but never the retail `bin/` folders.
 - **Same code paths as retail Windows:** Win32 windowing and input, **native Direct3D 9** (`shaderapidx9`, `USE_ACTUAL_DX`), DirectSound/WASAPI audio, WinINet downloads, GDI fonts. No SDL and no togl (`togl` is a Linux-only target).
 - **Runtime requirements on the Windows machine:**

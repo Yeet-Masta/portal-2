@@ -120,6 +120,8 @@ PLATFORMS = {
     },
 }
 
+HOST_WINDOWS = os.name == "nt"   # running build.py on Windows (MSYS2 / standalone MinGW-w64)
+
 PLATFORM = None
 P = None
 VPC_CONDS = None
@@ -196,9 +198,15 @@ def configure_platform(name: str, opt: bool):
         str(ROOT / "public" / "tier1"),
     ] + P["includes"] + [str(ROOT / "thirdparty" / "SDL2" / "include")]
 
-    CC = os.environ.get("CC", P["cc"])
-    CXX = os.environ.get("CXX", P["cxx"])
-    AR = os.environ.get("AR", P["ar"])
+    if name == "windows":
+        cc, cxx, ar = find_mingw_toolchain()
+    else:
+        if HOST_WINDOWS:
+            sys.exit("--platform linux can only be built on Linux")
+        cc, cxx, ar = P["cc"], P["cxx"], P["ar"]
+    CC = os.environ.get("CC", cc)
+    CXX = os.environ.get("CXX", cxx)
+    AR = os.environ.get("AR", ar)
     is_clang = "clang" in CXX
 
     optflags = ["-O2", "-g1"] if opt else ["-O1", "-g"]
@@ -210,6 +218,65 @@ def configure_platform(name: str, opt: bool):
         COMMON_CXXFLAGS.append("-fpermissive")
 
 
+def find_mingw_toolchain():
+    """Locate a 64-bit MinGW-w64 gcc/g++/ar.
+
+    Cross builds on Linux use the prefixed tools (prefer the posix thread model,
+    which provides std::thread). On a Windows host (MSYS2 MINGW64/UCRT64 shell,
+    or a standalone toolchain such as WinLibs/w64devkit on PATH) the tools are
+    usually unprefixed: gcc/g++/ar.
+    """
+    candidates = [
+        ("x86_64-w64-mingw32-gcc-posix", "x86_64-w64-mingw32-g++-posix", "x86_64-w64-mingw32-ar"),
+        ("x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-g++", "x86_64-w64-mingw32-ar"),
+    ]
+    if HOST_WINDOWS:
+        candidates.append(("gcc", "g++", "ar"))
+    for cc, cxx, ar in candidates:
+        if shutil.which(cxx) and shutil.which(cc):
+            if not HOST_WINDOWS or _is_mingw64(cxx):
+                return cc, cxx, (ar if shutil.which(ar) else "ar")
+    hint = ("install MSYS2 and run from a MINGW64/UCRT64 shell:\n"
+            "  pacman -S mingw-w64-x86_64-toolchain mingw-w64-x86_64-zlib git python\n"
+            "(or put a standalone MinGW-w64 x86_64 toolchain on PATH)" if HOST_WINDOWS else
+            "install g++-mingw-w64-x86-64-posix and libz-mingw-w64-dev")
+    sys.exit("No 64-bit MinGW-w64 toolchain found; " + hint)
+
+
+def _is_mingw64(cxx: str) -> bool:
+    try:
+        out = subprocess.run([cxx, "-dumpmachine"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             text=True).stdout.strip()
+    except OSError:
+        return False
+    return out.startswith("x86_64") and "mingw" in out
+
+
+def find_mingw_runtime_dll(name: str):
+    """Find a MinGW runtime DLL (e.g. libwinpthread-1.dll) for the active toolchain."""
+    try:
+        out = subprocess.run([CXX, f"-print-file-name={name}"], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True).stdout.strip()
+        if out and os.path.isabs(out) and os.path.exists(out):
+            return Path(out)
+    except OSError:
+        pass
+    cxx_path = shutil.which(CXX)
+    dirs = [Path(cxx_path).parent] if cxx_path else []          # MSYS2: <prefix>/bin next to g++.exe
+    dirs += [Path("/usr/x86_64-w64-mingw32/lib"), Path("/usr/x86_64-w64-mingw32/bin")]  # Debian/Ubuntu cross
+    dirs += [Path(d) for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+    for d in dirs:
+        if (d / name).exists():
+            return d / name
+    return None
+
+
+def fwd(path_or_arg) -> str:
+    """Forward slashes on Windows hosts: GCC response files treat '\\' as an escape."""
+    s = str(path_or_arg)
+    return s.replace("\\", "/") if HOST_WINDOWS else s
+
+
 def dll_name(base: str, tier_lib: bool = False) -> str:
     prefix = P["tier_prefix"] if tier_lib else ""
     return f"{prefix}{base}{P['dll_ext']}"
@@ -219,7 +286,7 @@ def ensure_responserules():
     """Sparse-clone the Mapbase ResponseRules runtime at a pinned commit and patch it."""
     if not (RR_DIR / RR_SUBDIR).is_dir():
         print(f"Fetching ResponseRules runtime from {RR_REPO} ...")
-        subprocess.check_call(["git", "clone", "--filter=blob:none", "--no-checkout", RR_REPO, str(RR_DIR)])
+        subprocess.check_call(["git", "-c", "core.autocrlf=false", "clone", "--filter=blob:none", "--no-checkout", RR_REPO, str(RR_DIR)])
         subprocess.check_call(["git", "-C", str(RR_DIR), "sparse-checkout", "set", "--no-cone", RR_SUBDIR])
         subprocess.check_call(["git", "-C", str(RR_DIR), "checkout", RR_COMMIT])
     if RR_PATCH.exists() and RR_PATCH.stat().st_size:
@@ -239,7 +306,7 @@ def ensure_jolt():
     """Clone VPhysics-Jolt at the pinned commit and apply the Portal 2 fixes."""
     if not (JOLT_DIR / "vphysics_jolt").is_dir():
         print(f"Cloning VPhysics-Jolt into {JOLT_DIR} ...")
-        subprocess.check_call(["git", "clone", "--recursive", JOLT_REPO, str(JOLT_DIR)])
+        subprocess.check_call(["git", "-c", "core.autocrlf=false", "clone", "--recursive", JOLT_REPO, str(JOLT_DIR)])
         subprocess.check_call(["git", "-C", str(JOLT_DIR), "checkout", JOLT_COMMIT])
         subprocess.check_call(["git", "-C", str(JOLT_DIR), "submodule", "update", "--init", "--recursive"])
     # Apply patch if not already applied.
@@ -554,10 +621,14 @@ def needs_rebuild(src: Path, obj: Path, dep: Path) -> bool:
     if dep.exists():
         try:
             text = dep.read_text(encoding="utf-8", errors="ignore")
-            text = text.replace("\\\n", " ")
-            parts = text.split(":", 1)
+            text = text.replace("\\\r\n", " ").replace("\\\n", " ")
+            # "target: dep dep ..." -- split on ": " so Windows drive letters (C:/...) survive
+            parts = re.split(r":\s", text, maxsplit=1)
             if len(parts) == 2:
-                for tok in shlex.split(parts[1]):
+                deps = parts[1]
+                if HOST_WINDOWS:   # keep "\ " (escaped space), turn path backslashes into '/'
+                    deps = deps.replace("\\ ", "\0").replace("\\", "/").replace("\0", "\\ ")
+                for tok in shlex.split(deps):
                     p = Path(tok)
                     if p.exists() and p.stat().st_mtime > obj_mtime:
                         return True
@@ -569,6 +640,11 @@ def needs_rebuild(src: Path, obj: Path, dep: Path) -> bool:
 def compile_one(args):
     src, obj, dep, cmd = args
     obj.parent.mkdir(parents=True, exist_ok=True)
+    if HOST_WINDOWS:
+        # Windows caps command lines at ~32K chars; client/server include lines get close.
+        rsp = Path(str(obj) + ".rsp")
+        rsp.write_text("\n".join(shlex.quote(fwd(a)) for a in cmd[1:]))
+        cmd = [cmd[0], f"@{fwd(rsp)}"]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
     return src, obj, proc.returncode, proc.stdout, proc.stderr
 
@@ -694,8 +770,8 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
         if out_path.exists():
             out_path.unlink()
         rsp = target_obj_dir / "objs.rsp"
-        rsp.write_text("\n".join(str(o) for o in objs))
-        proc = subprocess.run([AR, "rcs", str(out_path), f"@{rsp}"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+        rsp.write_text("\n".join(shlex.quote(fwd(o)) for o in objs))
+        proc = subprocess.run([AR, "rcs", fwd(out_path), f"@{fwd(rsp)}"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
         if proc.returncode != 0:
             print(proc.stderr)
             return False
@@ -721,8 +797,8 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
 
     rsp = target_obj_dir / "link.rsp"
     rsp.parent.mkdir(parents=True, exist_ok=True)
-    rsp.write_text("\n".join(shlex.quote(str(o)) for o in objs))
-    link_cmd.append(f"@{rsp}")
+    rsp.write_text("\n".join(shlex.quote(fwd(o)) for o in objs))
+    link_cmd.append(f"@{fwd(rsp)}")
 
     # Static archives go in a group so ordering between our libs doesn't matter.
     static_libs, dyn_libs = [], []
@@ -1083,7 +1159,8 @@ def make_targets():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("targets", nargs="*", default=["all"])
-    parser.add_argument("--platform", choices=sorted(PLATFORMS), default="linux" if sys.platform.startswith("linux") else "windows")
+    parser.add_argument("--platform", choices=sorted(PLATFORMS),
+                        default="windows" if (HOST_WINDOWS or sys.platform in ("win32", "cygwin", "msys")) else "linux")
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 8)
     parser.add_argument("-f", "--force", action="store_true")
     parser.add_argument("-k", "--keep-going", action="store_true", help="Continue with other targets after a failure")
@@ -1103,9 +1180,11 @@ def main():
     if PLATFORM == "windows":
         # MinGW's posix thread model needs this runtime DLL next to the game DLLs
         # (portal2.exe loads bin\\launcher.dll with LOAD_WITH_ALTERED_SEARCH_PATH).
-        for d in (BIN_DIR, PORTAL2_BIN_DIR):
-            src = Path("/usr/x86_64-w64-mingw32/lib/libwinpthread-1.dll")
-            if src.exists():
+        src = find_mingw_runtime_dll("libwinpthread-1.dll")
+        if src is None:
+            print("  [WARN] libwinpthread-1.dll not found; copy it next to the game DLLs yourself")
+        else:
+            for d in (BIN_DIR, PORTAL2_BIN_DIR):
                 shutil.copy2(src, d / src.name)
 
     target_list = ([t for t, c in targets.items() if PLATFORM in c.get("platforms", [PLATFORM])]
