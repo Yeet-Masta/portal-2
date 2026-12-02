@@ -59,15 +59,22 @@ All 53 Windows targets build and link. The fixes so far, each found by running o
 8. VTF header: GCC under `#pragma pack(1)` drops `VectorAligned`'s alignment, so MinGW now uses the
    explicitly padded (POSIX) layout (`VTF_HEADER_EXPLICIT_PADDING` in `public/vtf/vtf.h`).
 9. `CPortalLeaderboardManager` dtor null-guards `m_pKVChallengeMapNames`.
+10. The silent shutdown: `server.dll`'s `DllMain` (`game/server/h_export.cpp`) returned FALSE because
+    of a 32-bit `sizeof(inputfunc_t) == sizeof(int)` check, so `LoadLibrary` failed with
+    `ERROR_DLL_INIT_FAILED` (1114) and `CModAppSystemGroup::Create` → `ServerDLL_Load` failed.
+11. `CPropFadeUIPanel` (`engine/perfuipanel.cpp`) read past its 3-entry label array (loop bound
+    `PERF_TOOL_COUNT`).
+12. **Null `this`:** Valve code tests `if ( !this )` (`KeyValues::FindKey`) and calls
+    `p->deleteThis()` on NULL, which MSVC tolerates. GCC 6+/clang assume `this != NULL` and delete
+    those checks, so build.py now passes `-fno-delete-null-pointer-checks` everywhere. (One call site,
+    `LoadHudTextures` in `game/client/hud.cpp`, was also null-guarded before this was found.)
 
-**Current blocker:** startup gets through the renderer (D3D9 device, textures, sound scripts), then the
-engine **shuts down cleanly without a visible error** (`CAppSystemGroup::OnShutdown` →
-`CModAppSystemGroup::Destroy` → `ClientDLL_Unload`). The client's game systems never ran `Init()`.
-So either `CEngine::Load` / `Host_Init` failed, or the main loop quit immediately (see
-`CModAppSystemGroup::Main` in `engine/sys_dll2.cpp`). The reason is almost certainly a `Msg()` in
-`console.log`, which the user hasn't captured yet. **Start here:** run the debug script and read
-`console.log`. If it's empty or cut short, add `Warning()`s (they reach gdb) along the
-`eng->Load` → `Host_Init` → `ClientDLL_Init` path until you find the failing step.
+Debugging tip: gdb file:line breakpoints on a function's failure `return false;` lines find a silent
+failure fast (`break sys_dll2.cpp:2135` with `set breakpoint pending on`, then `bt`). To see why a DLL
+won't load, `LoadLibraryW` it from a child PowerShell and read `GetLastWin32Error()`.
+
+**Current blocker:** startup now reaches the main loop and opens the main menu
+(`CBaseModPanel::OpenFrontScreen`), where the null-`this` crash (fix 12) stopped it.
 
 Harmless warnings you'll see every run:
 - `Can't find steam.dll`: Steam is off (`NO_STEAM`).

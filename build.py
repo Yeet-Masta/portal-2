@@ -142,6 +142,10 @@ CC = CXX = AR = None
 
 WARN_FLAGS = [
     "-fno-strict-aliasing",
+    # Valve code tests `if ( !this )` (KeyValues::FindKey, ...) and relies on `delete this`
+    # with a NULL this being a no-op, as MSVC does. GCC 6+ and clang assume this != NULL and
+    # delete those checks; this flag keeps them.
+    "-fno-delete-null-pointer-checks",
     "-Wno-deprecated-declarations", "-Wno-switch", "-Wno-unused-value",
     "-Wno-format-security", "-Wno-format", "-Wno-parentheses",
     "-Wno-unknown-pragmas", "-Wno-char-subscripts", "-Wno-sign-compare",

@@ -109,7 +109,8 @@ cd build_linux/game
    - **ResponseRules**: the real runtime is built from Mapbase's source (NPC and turret "talker" lines). It is compiled against *this* tree's `public/responserules` headers; do **not** define `MAPBASE`.
    - **Blobulator** (paint gel rendering) is built from the in-tree source with 64-bit fixes and is untested at runtime. If it crashes, temporarily reintroduce a no-op stub to isolate the problem.
 6. **Renderer**: the D3D9 shader API runs on OpenGL through togl (`togl/linuxwin`, `DX_TO_GL_ABSTRACTION`) with SDL2. `-glmdisablemtgl` was a macOS-only workaround (CGL); it is unnecessary on Linux and harmless if passed.
-7. **Source tree conventions**: many files are CRLF and/or Latin-1. Edit them byte-preserving (don't let a tool convert line endings or re-encode to UTF-8), and keep diffs minimal and gated (`#ifdef`), since several platforms share these files.
+7. **Null `this`**: Valve code relies on MSVC keeping `if ( !this )` checks (`KeyValues::FindKey`) and `NULL->deleteThis()` being a no-op. GCC 6+ and clang delete those checks, so build.py compiles everything with `-fno-delete-null-pointer-checks`. Don't remove it.
+8. **Source tree conventions**: many files are CRLF and/or Latin-1. Edit them byte-preserving (don't let a tool convert line endings or re-encode to UTF-8), and keep diffs minimal and gated (`#ifdef`), since several platforms share these files.
 
 ## Windows x64 (native Direct3D 9)
 
