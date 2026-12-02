@@ -136,7 +136,8 @@ cd build_linux/game
   - Game DLLs link with `-Wl,--allow-multiple-definition`: MinGW/PE emits duplicate (identical) `.weak.*` aliases for weak template definitions.
 - **Windows-only targets** `jpeg` and `bz2` are built from the in-tree `utils/jpeglib` and `utils/bzip2`; zlib comes from the toolchain or is fetched (see above). `valve_avi.dll` (AVI via Video for Windows, no Bink) is required: on Windows `CEngineAPI::Connect` fails without `IAvi` ("System (VENGINE_LAUNCHER_API_VERSION004) failed during stage CONNECTION").
 - The game is a GUI app with no console window: early `Warning()`s go to `OutputDebugString`, so run it under gdb (or DebugView) to see why it exits.
-- **Not built on MinGW:** the P4/K8 PME perf counters (stubbed), proprietary ATI/S3TC texture compressors (the POSIX fallback is used), `coroutine.cpp` (MASM), `memoverride.cpp` (the CRT allocator isn't interposed), the IE/Chrome HTML windows.
+- **Not built on MinGW:** the P4/K8 PME perf counters (stubbed), proprietary ATI/S3TC texture compressors (the POSIX fallback is used), `coroutine.cpp` (MASM), `memoverride.cpp` (the shared msvcrt/ucrt DLL can't be interposed per module), the IE/Chrome HTML windows.
+- **One heap on MinGW:** since `memoverride.cpp` isn't used, tier0's `g_pMemAlloc` allocates straight from the CRT heap instead of dlmalloc (`tier0/memstd.cpp`, `COMPILER_GCC` branch; >16-byte alignments use a small header), so `malloc`/`new` and `g_pMemAlloc` memory can be freed by either. vgui_controls' `_heapmin()` "Must include memoverride.cpp" check is MSVC-only.
 
 ## Git
 

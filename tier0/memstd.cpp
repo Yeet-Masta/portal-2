@@ -42,7 +42,10 @@
 
 #define DEF_REGION 0
 
-#if defined( _WIN32 ) || defined( _PS3 )
+// MinGW: no memoverride.cpp (the CRT is the shared msvcrt/ucrt DLL, which can't be
+// interposed per module), so g_pMemAlloc must hand out CRT heap blocks: memory
+// from malloc()/new and from g_pMemAlloc is then interchangeable, as on MSVC.
+#if ( defined( _WIN32 ) && !defined( COMPILER_GCC ) ) || defined( _PS3 )
 #define USE_DLMALLOC
 #define MEMALLOC_SEGMENT_MIXED
 #define MBH_SIZE_MB ( 45 + MBYTES_STEAM_MBH_USAGE )
@@ -57,6 +60,82 @@
 #define realloc_aligned_internal (g_pMemOverrideRawCrtFns->pfn_reallocalign)
 #define free_internal (g_pMemOverrideRawCrtFns->pfn_free)
 #define msize_internal (g_pMemOverrideRawCrtFns->pfn_malloc_usable_size)
+#define compact_internal() (0)
+#define heapstats_internal(p) (void)(0)
+#elif defined( _WIN32 ) && defined( COMPILER_GCC )
+// CRT blocks are 16-byte aligned. Larger alignments over-allocate and keep a header
+// (original pointer, alignment, cookie) just below the returned block.
+struct MinGWAlignHeader_t { void *pRaw; uint32 nAlign; uint32 nCookie; };
+#define MINGW_ALIGN_COOKIE 0x50324131u
+static inline MinGWAlignHeader_t *MinGWAlignHeader( void *p )
+{
+	if ( !p || ( (uintptr_t)p & 31 ) )
+		return NULL;
+	MinGWAlignHeader_t *h = (MinGWAlignHeader_t *)p - 1;
+	if ( h->nCookie != ( MINGW_ALIGN_COOKIE ^ (uint32)(uintptr_t)h->pRaw ) || h->nAlign < 32 )
+		return NULL;
+	uintptr_t nGap = (uintptr_t)p - (uintptr_t)h->pRaw;
+	return ( (uintptr_t)h->pRaw < (uintptr_t)p && nGap >= sizeof( MinGWAlignHeader_t ) && nGap <= h->nAlign + sizeof( MinGWAlignHeader_t ) ) ? h : NULL;
+}
+static void *mingw_malloc_aligned( size_t bytes, size_t align )
+{
+	if ( align <= 16 )
+		return malloc( bytes );
+	void *pRaw = malloc( bytes + align + sizeof( MinGWAlignHeader_t ) );
+	if ( !pRaw )
+		return NULL;
+	uintptr_t p = ( (uintptr_t)pRaw + sizeof( MinGWAlignHeader_t ) + align - 1 ) & ~( (uintptr_t)align - 1 );
+	MinGWAlignHeader_t *h = (MinGWAlignHeader_t *)p - 1;
+	h->pRaw = pRaw;
+	h->nAlign = (uint32)align;
+	h->nCookie = MINGW_ALIGN_COOKIE ^ (uint32)(uintptr_t)pRaw;
+	return (void *)p;
+}
+static void mingw_free( void *p )
+{
+	MinGWAlignHeader_t *h = MinGWAlignHeader( p );
+	if ( h )
+	{
+		void *pRaw = h->pRaw;
+		h->nCookie = 0;
+		free( pRaw );
+	}
+	else
+	{
+		free( p );
+	}
+}
+static size_t mingw_msize( void *p )
+{
+	MinGWAlignHeader_t *h = MinGWAlignHeader( p );
+	return h ? _msize( h->pRaw ) - ( (uintptr_t)p - (uintptr_t)h->pRaw ) : _msize( p );
+}
+static void *mingw_realloc_aligned( void *p, size_t bytes, size_t align )
+{
+	MinGWAlignHeader_t *h = MinGWAlignHeader( p );
+	if ( !h && align <= 16 )
+		return realloc( p, bytes );
+	if ( h && align < h->nAlign )
+		align = h->nAlign;
+	void *pNew = mingw_malloc_aligned( bytes, align );
+	if ( pNew && p )
+	{
+		size_t nOld = mingw_msize( p );
+		memcpy( pNew, p, nOld < bytes ? nOld : bytes );
+		mingw_free( p );
+	}
+	return pNew;
+}
+static void *mingw_realloc( void *p, size_t bytes )
+{
+	return MinGWAlignHeader( p ) ? mingw_realloc_aligned( p, bytes, 16 ) : realloc( p, bytes );
+}
+#define malloc_internal( region, bytes ) malloc(bytes)
+#define malloc_aligned_internal( region, bytes, align ) mingw_malloc_aligned(bytes, align)
+#define realloc_internal mingw_realloc
+#define realloc_aligned_internal mingw_realloc_aligned
+#define free_internal mingw_free
+#define msize_internal mingw_msize
 #define compact_internal() (0)
 #define heapstats_internal(p) (void)(0)
 #else // _PS3
