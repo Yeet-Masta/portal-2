@@ -73,8 +73,22 @@ Debugging tip: gdb file:line breakpoints on a function's failure `return false;`
 failure fast (`break sys_dll2.cpp:2135` with `set breakpoint pending on`, then `bt`). To see why a DLL
 won't load, `LoadLibraryW` it from a child PowerShell and read `GetLastWin32Error()`.
 
-**Current blocker:** startup now reaches the main loop and opens the main menu
-(`CBaseModPanel::OpenFrontScreen`), where the null-`this` crash (fix 12) stopped it.
+13. VScript member-function bindings (`public/vscript/vscript_templates.h`): MinGW took the MSVC
+    member-pointer branch (MinGW defines `MSVC`), found no MSVC layout for GCC's 16-byte Itanium
+    member pointer and stored NULL, so the first script call into e.g. `CBaseEntity::GetScriptScope`
+    jumped to 0. The Itanium (`POSIX`) path is now used for `COMPILER_GCC` too.
+14. `Hunk_AllocNameAlignedClear_` (`engine/modelloader.cpp`) aligned with `( unsigned long )pMem`,
+    which is 32-bit on Windows: crash in `Mod_LoadFaces` whenever the hunk sat above 4 GB
+    (under gdb it was often below, so it looked intermittent). Uses `uintp` now.
+
+**Where it is now:** the main menu comes up and `+map sp_a1_intro1` loads and runs (~290 fps,
+no crash after 150 s). Next: play it by hand, then the other smoke-test maps, save/load, ESC menu.
+Seen in the console, not yet looked at: many `[Sound] ... Failed to load sound '...wav'. File is
+missing` (backslash paths?), `Failed to parse custom font file 'resource/linux_fonts/...'`,
+`Material "debug/debugluxels" uses unknown shader "DebugLuxels"`.
+
+When the game only crashes *without* gdb, start it normally and attach after a few seconds
+(`gdb -batch -p <pid> -ex continue -ex bt`): address-space layout differs under `gdb run`.
 
 Harmless warnings you'll see every run:
 - `Can't find steam.dll`: Steam is off (`NO_STEAM`).
