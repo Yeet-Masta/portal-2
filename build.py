@@ -921,7 +921,7 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
     cfg = merge_platform_cfg(cfg)
     if cfg["type"] == "meson":
         return build_dxvk(name, cfg, force)
-    print(f"\nBuilding target: {name} ({cfg['type']}) [{PLATFORM}] ===")
+    print(f"\nBuilding target: {name} ({cfg['type']}) [{PLATFORM}]")
     vpc_data = {"files": [], "defines": [], "includes": [], "libs": [], "sys_libs": [], "frameworks": []}
     if cfg.get("vpc"):
         extra_conds = dict(cfg.get("vpc_conds", {}))
