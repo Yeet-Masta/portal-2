@@ -81,11 +81,30 @@ won't load, `LoadLibraryW` it from a child PowerShell and read `GetLastWin32Erro
     which is 32-bit on Windows: crash in `Mod_LoadFaces` whenever the hunk sat above 4 GB
     (under gdb it was often below, so it looked intermittent). Uses `uintp` now.
 
-**Where it is now:** the main menu comes up and `+map sp_a1_intro1` loads and runs (~290 fps,
-no crash after 150 s). Next: play it by hand, then the other smoke-test maps, save/load, ESC menu.
-Seen in the console, not yet looked at: many `[Sound] ... Failed to load sound '...wav'. File is
-missing` (backslash paths?), `Failed to parse custom font file 'resource/linux_fonts/...'`,
-`Material "debug/debugluxels" uses unknown shader "DebugLuxels"`.
+15. **No sound** ("File is missing from disk/repository" for every .wav): `FileNameHandle_t` is a
+    `void *` but `CUtlFilenameSymbolTable` built it from a 4-byte `{path, file}` struct, so its top
+    half was stack garbage and equal names gave unequal handles (audio source cache lookups all
+    missed). `FileNameHandleInternal_t` is padded to pointer size (`public/tier1/utlsymbol.h`).
+    Affects every 64-bit build, Linux included.
+16. Paint gel never rendered (`Didn't find particle function render_blobs`): build.py ignored
+    unquoted `$Macro` values, so particles.vpc's `USE_BLOBULATOR` was dropped. Fixed in `parse_vpc`.
+17. `stdshader_dbg` is built now (`DebugLuxels`, `mat_luxels`, ...).
+18. Plain `.ttf` custom fonts register (retail lists `resource/linux_fonts/*.ttf`); `[$DECK]` is a
+    known-false KeyValues conditional.
+19. Save/restore: `FIELD_FUNCTION` is two pointers wide under any GCC (`public/datamap.h`), and
+    `PhysBlockHeader_t::pWorldObject` is saved as `FIELD_INTEGER64` on 64-bit. Saving printed
+    "Field m_pfnMoveDone is using the wrong FIELD_ type!".
+
+**Where it is now:** main menu, `sp_a1_intro1`, `sp_a3_jump_intro` (gel), save and load all work.
+The user has played it by hand. Next: the remaining smoke-test maps, a long play session.
+
+Testing tips:
+- `build.py` relinks every DLL each run. While the game runs (e.g. the user is playing), its DLLs
+  are locked: build only the targets you changed, after renaming the locked DLL aside
+  (`Rename-Item server.dll server.dll.old` works on a loaded DLL).
+- To see the game, capture its window with `PrintWindow(hwnd, hdc, 3)` (client area + DirectX
+  content); a desktop screenshot shows whatever window is on top.
+- `+developer 1` shows `DevWarning`s (e.g. audio cache misses) in the gdb log.
 
 When the game only crashes *without* gdb, start it normally and attach after a few seconds
 (`gdb -batch -p <pid> -ex continue -ex bt`): address-space layout differs under `gdb run`.
