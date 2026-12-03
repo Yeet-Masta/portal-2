@@ -1,8 +1,20 @@
 diff --git a/vphysics_jolt/vjolt_collide_trace.cpp b/vphysics_jolt/vjolt_collide_trace.cpp
-index aaa69c1..8d180a3 100644
+index aaa69c1..15332cb 100644
 --- a/vphysics_jolt/vjolt_collide_trace.cpp
 +++ b/vphysics_jolt/vjolt_collide_trace.cpp
-@@ -221,7 +221,8 @@ public:
+@@ -49,6 +49,11 @@ static ConVar vjolt_trace_portal_hack( "vjolt_trace_portal_hack", "0", FCVAR_NON
+ 
+ static ConVar vjolt_trace_castbox_backface_force( "vjolt_trace_castbox_backface_force", "0", FCVAR_NONE );
+ 
++// Portal 2: the fork disabled the shrunken-shape cast because it caused false hits in GMod, but the
++// rounded corners it gives are what let the player box slide past the edge of the hole the portal
++// simulator cuts in the wall. Without it, walking into a portal only works dead centre.
++static ConVar vjolt_trace_castbox_shrunken( "vjolt_trace_castbox_shrunken", "1", FCVAR_NONE, "Cast boxes with Jolt's shrunken shape + convex radius (rounded corners)." );
++
+ //-------------------------------------------------------------------------------------------------
+ //
+ // Collectors and helpers
+@@ -221,7 +226,8 @@ public:
  		const uint32 contents = m_pConvexInfo ? m_pConvexInfo->GetContents( gameData ) : CONTENTS_SOLID;
  
  		// Ensure that the contents filter was used
@@ -12,7 +24,7 @@ index aaa69c1..8d180a3 100644
  
  #if 0
  		// Test if this collision is closer than the previous one
-@@ -248,7 +249,7 @@ public:
+@@ -248,7 +254,7 @@ public:
  		if ( theirEarlyOut < 0.0f )
  			m_bStartSolid = true;
  
@@ -21,7 +33,7 @@ index aaa69c1..8d180a3 100644
  		{
  			// Test if this collision is closer than the previous one
  			const float ourEarlyOut = GetEarlyOutFraction();
-@@ -312,7 +313,8 @@ public:
+@@ -312,7 +318,8 @@ public:
  		const uint32 gameData = GetSubShapeGameData( m_pShape, inResult.mSubShapeID2 );
  		const uint32 contents = m_pConvexInfo ? m_pConvexInfo->GetContents( gameData ) : CONTENTS_SOLID;
  
@@ -31,7 +43,16 @@ index aaa69c1..8d180a3 100644
  
  		if ( inResult.GetEarlyOutFraction() < GetEarlyOutFraction() )
  		{
-@@ -635,14 +637,13 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
+@@ -542,7 +549,7 @@ static void CastBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInfo *
+ 		settings.SetBackFaceMode( JPH::EBackFaceMode::CollideWithBackFaces );
+ 	settings.mCollisionTolerance = SourceToJolt::Distance( 0.1f * 0.25f ); // Regular VPhysics uses 0.25" here for the "collision tolerance"/epsilon, but when actually testing, it uses 0.1 * epsilon, so provide that here.
+ 	// RaphaelIT7: This was reported to cause possibly false collision detection, this probably is because this can result in more "rounded" shapes.
+-	// settings.mUseShrunkenShapeAndConvexRadius = true;
++	settings.mUseShrunkenShapeAndConvexRadius = vjolt_trace_castbox_shrunken.GetBool();
+ 	settings.mReturnDeepestPoint = false;
+ 
+ 	ContentsFilter_Shape filter( pShape, contentsMask, pConvexInfo );
+@@ -635,14 +642,13 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
  	JPH::BoxShape boxShape( halfExtent, kMaxConvexRadius );
  
  	JPH::CollideShapeSettings settings;
@@ -48,7 +69,7 @@ index aaa69c1..8d180a3 100644
  		JPH::SubShapeIDCreator(), JPH::SubShapeIDCreator(),
  		settings, collector );
  
-@@ -654,7 +655,7 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
+@@ -654,7 +660,7 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
  
  	if ( collector.m_DidHit )
  	{
@@ -57,7 +78,7 @@ index aaa69c1..8d180a3 100644
  		pTrace->plane.normal = Vector( normal.GetX(), normal.GetY(), normal.GetZ() );
  		pTrace->plane.dist = DotProduct( pTrace->endpos, pTrace->plane.normal );
  
-@@ -797,7 +798,9 @@ static void TraceBase( const Ray_t &ray, uint32 contentsMask, IConvexInfo *pConv
+@@ -797,7 +803,9 @@ static void TraceBase( const Ray_t &ray, uint32 contentsMask, IConvexInfo *pConv
  		{
  			// TODO(Slart): This should be CollideBoxVsShape, but I can't remember why it wasn't good enough...
  			// RaphaelIT7: We need to use JPH::EBackFaceMode::CollideWithBackFaces because else the traces the engine uses to determent if you can unduck fail.
