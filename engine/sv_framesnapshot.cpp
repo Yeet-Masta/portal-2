@@ -347,6 +347,14 @@ PackedEntity* CFrameSnapshotManager::CreatePackedEntity( CFrameSnapshot* pSnapsh
 	m_WriteMutex.Lock();
 	PackedEntity *packedEntity = m_PackedEntitiesPool.Alloc();
 	PackedEntityHandle_t handle = m_PackedEntities.AddToTail( packedEntity );
+	if ( handle == INVALID_PACKED_ENTITY_HANDLE )
+	{
+		// List index 0 doubles as INVALID_PACKED_ENTITY_HANDLE. Handing it out made the
+		// entity look unpacked (GetPackedEntity returned NULL), so SV_WriteEnterPVS crashed
+		// on CWorld in co-op maps. Park slot 0 (NULL, never looked up) and take another.
+		m_PackedEntities[ handle ] = NULL;
+		handle = m_PackedEntities.AddToTail( packedEntity );
+	}
 	m_WriteMutex.Unlock();
 	
 	Assert( entity < pSnapshot->m_nNumEntities );
