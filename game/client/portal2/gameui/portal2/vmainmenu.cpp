@@ -1220,32 +1220,62 @@ CEG_NOINLINE void MainMenu::ApplySchemeSettings( IScheme *pScheme )
 			"BtnStore",
 		};
 
-		// Collect all currently visible menu buttons sorted by Y to preserve original spacing
-		CUtlVector<BaseModHybridButton *> allButtons;
+		// Record where each visible menu button really is before hiding any. The
+		// .res may place buttons with pin_to_sibling chains or parent pin corners,
+		// where GetPos() is only an offset (and a button pinned below a hidden one
+		// keeps its slot), so solve the layout and read positions relative to this
+		// frame instead.
+		struct MenuButtonSlot_t
+		{
+			BaseModHybridButton *pBtn;
+			int x, y;
+		};
+		CUtlVector< MenuButtonSlot_t > slots;
 		for ( int i = 0; i < GetChildCount(); ++i )
 		{
-			BaseModHybridButton *pBtn = dynamic_cast<BaseModHybridButton *>( GetChild( i ) );
+			BaseModHybridButton *pBtn = dynamic_cast< BaseModHybridButton * >( GetChild( i ) );
 			if ( pBtn && pBtn->IsVisible() )
 			{
-				allButtons.AddToTail( pBtn );
+				MenuButtonSlot_t slot = { pBtn, 0, 0 };
+				slots.AddToTail( slot );
 			}
 		}
-		// Simple insertion sort by Y coordinate
-		for ( int i = 1; i < allButtons.Count(); ++i )
+		// Resolve sibling pins (a sibling loaded after its follower isn't found
+		// until now), then solve. A pinned button needs its sibling solved first;
+		// repeat to cover chains.
+		for ( int i = 0; i < slots.Count(); ++i )
 		{
-			BaseModHybridButton *pKey = allButtons[i];
-			int keyX, keyY;
-			pKey->GetPos( keyX, keyY );
-			int j = i - 1;
-			while ( j >= 0 )
+			slots[i].pBtn->UpdateSiblingPin();
+		}
+		for ( int nPass = 0; nPass < slots.Count(); ++nPass )
+		{
+			for ( int i = 0; i < slots.Count(); ++i )
 			{
-				int xj, yj;
-				allButtons[j]->GetPos( xj, yj );
-				if ( yj <= keyY ) break;
-				allButtons[j + 1] = allButtons[j];
+				vgui::ipanel()->Solve( slots[i].pBtn->GetVPanel() );
+			}
+		}
+		{
+			int nFrameX, nFrameY, nInsetL, nInsetT, nInsetR, nInsetB;
+			vgui::ipanel()->GetAbsPos( GetVPanel(), nFrameX, nFrameY );
+			vgui::ipanel()->GetInset( GetVPanel(), nInsetL, nInsetT, nInsetR, nInsetB );
+			for ( int i = 0; i < slots.Count(); ++i )
+			{
+				vgui::ipanel()->GetAbsPos( slots[i].pBtn->GetVPanel(), slots[i].x, slots[i].y );
+				slots[i].x -= nFrameX + nInsetL;
+				slots[i].y -= nFrameY + nInsetT;
+			}
+		}
+		// Insertion sort by Y
+		for ( int i = 1; i < slots.Count(); ++i )
+		{
+			MenuButtonSlot_t key = slots[i];
+			int j = i - 1;
+			while ( j >= 0 && slots[j].y > key.y )
+			{
+				slots[j + 1] = slots[j];
 				--j;
 			}
-			allButtons[j + 1] = pKey;
+			slots[j + 1] = key;
 		}
 
 		// Hide unsupported buttons
@@ -1259,38 +1289,46 @@ CEG_NOINLINE void MainMenu::ApplySchemeSettings( IScheme *pScheme )
 			}
 		}
 
-		// Close the gaps the hidden buttons leave: move each remaining button in the
-		// BtnPlaySolo column up by the pitch of the hidden buttons above it. allButtons
-		// still holds their original positions (sorted by Y). Re-running this is a no-op,
-		// since hidden buttons are no longer collected.
-		vgui::Panel *pColumn = FindChildByName( "BtnPlaySolo" );
-		if ( pColumn )
+		// Close the gaps: the buttons still visible in the BtnPlaySolo column take
+		// the column's original slots in order, top to bottom. They are unpinned
+		// and placed absolutely so neither a sibling pin to a hidden button nor
+		// the frame's pin-corner layout puts them back.
+		int nColumnX = 0;
+		bool bFoundColumn = false;
+		for ( int i = 0; i < slots.Count(); ++i )
 		{
-			int nColumnX, nColumnY;
-			pColumn->GetPos( nColumnX, nColumnY );
-			int nShift = 0;
-			for ( int i = 0; i < allButtons.Count(); ++i )
+			if ( !V_stricmp( slots[i].pBtn->GetName(), "BtnPlaySolo" ) )
 			{
-				int x, y;
-				allButtons[i]->GetPos( x, y );
-				if ( x != nColumnX )
-					continue;
-				if ( !allButtons[i]->IsVisible() )
+				nColumnX = slots[i].x;
+				bFoundColumn = true;
+				break;
+			}
+		}
+		if ( bFoundColumn )
+		{
+			const int nTolerance = 2;
+			bool bAnyHidden = false;
+			for ( int i = 0; i < slots.Count(); ++i )
+			{
+				if ( abs( slots[i].x - nColumnX ) <= nTolerance && !slots[i].pBtn->IsVisible() )
+					bAnyHidden = true;
+			}
+			if ( bAnyHidden )
+			{
+				int nNextSlot = 0;
+				for ( int i = 0; i < slots.Count(); ++i )
 				{
-					for ( int j = i + 1; j < allButtons.Count(); ++j )
-					{
-						int nx, ny;
-						allButtons[j]->GetPos( nx, ny );
-						if ( nx == nColumnX )
-						{
-							nShift += ny - y;
-							break;
-						}
-					}
-					continue;
+					if ( abs( slots[i].x - nColumnX ) > nTolerance || !slots[i].pBtn->IsVisible() )
+						continue;
+					// advance to the next column slot (slots are sorted by Y)
+					while ( abs( slots[nNextSlot].x - nColumnX ) > nTolerance )
+						++nNextSlot;
+					BaseModHybridButton *pBtn = slots[i].pBtn;
+					pBtn->PinToSibling( NULL, vgui::Panel::PIN_TOPLEFT, vgui::Panel::PIN_TOPLEFT );
+					pBtn->SetAutoResize( vgui::Panel::PIN_NO, vgui::Panel::AUTORESIZE_NO, 0, 0, 0, 0 );
+					pBtn->SetPos( slots[i].x, slots[nNextSlot].y );
+					++nNextSlot;
 				}
-				if ( nShift )
-					allButtons[i]->SetPos( x, y - nShift );
 			}
 		}
 
