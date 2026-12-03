@@ -1,3 +1,55 @@
+diff --git a/vphysics_jolt/vjolt_collide.cpp b/vphysics_jolt/vjolt_collide.cpp
+index 766746e..adb13ee 100644
+--- a/vphysics_jolt/vjolt_collide.cpp
++++ b/vphysics_jolt/vjolt_collide.cpp
+@@ -1032,8 +1032,45 @@ bool JoltPhysicsCollision::GetBBoxCacheSize( int *pCachedSize, int *pCachedCount
+ 
+ CPolyhedron *JoltPhysicsCollision::PolyhedronFromConvex( CPhysConvex * const pConvex, bool bUseTempPolyhedron )
+ {
+-	// This is vile
+-	Log_Stub( LOG_VJolt );
++	if ( !pConvex )
++		return nullptr;
++
++	const JPH::ConvexShape *pShape = pConvex->ToConvexShape();
++	if ( pShape->GetSubType() == JPH::EShapeSubType::ConvexHull )
++	{
++		const JPH::ConvexHullShape *pHull = static_cast<const JPH::ConvexHullShape *>( pShape );
++		const JPH::Array<JPH::Plane> &joltPlanes = pHull->GetPlanes();
++		const int planeCount = static_cast<int>( joltPlanes.size() );
++		if ( planeCount < 4 )
++			return nullptr;
++
++		const JPH::Vec3 com = pHull->GetCenterOfMass();
++		std::vector<float> planes( planeCount * 4 );
++		for ( int i = 0; i < planeCount; ++i )
++		{
++			const JPH::Vec3 n = joltPlanes[i].GetNormal();
++			planes[i * 4 + 0] = n.GetX();
++			planes[i * 4 + 1] = n.GetY();
++			planes[i * 4 + 2] = n.GetZ();
++			planes[i * 4 + 3] = JoltToSource::Distance( -joltPlanes[i].GetConstant() + n.Dot( com ) );
++		}
++		return GeneratePolyhedronFromPlanes( planes.data(), planeCount, 0.01f, bUseTempPolyhedron );
++	}
++	else if ( pShape->GetSubType() == JPH::EShapeSubType::Box )
++	{
++		const JPH::BoxShape *pBox = static_cast<const JPH::BoxShape *>( pShape );
++		const Vector ext = JoltToSource::Distance( pBox->GetHalfExtent() );
++		const float planes[6 * 4] = {
++			 1.0f,  0.0f,  0.0f, ext.x,
++			-1.0f,  0.0f,  0.0f, ext.x,
++			 0.0f,  1.0f,  0.0f, ext.y,
++			 0.0f, -1.0f,  0.0f, ext.y,
++			 0.0f,  0.0f,  1.0f, ext.z,
++			 0.0f,  0.0f, -1.0f, ext.z,
++		};
++		return GeneratePolyhedronFromPlanes( planes, 6, 0.01f, bUseTempPolyhedron );
++	}
++
+ 	return nullptr;
+ }
+ 
 diff --git a/vphysics_jolt/vjolt_collide_trace.cpp b/vphysics_jolt/vjolt_collide_trace.cpp
 index aaa69c1..15332cb 100644
 --- a/vphysics_jolt/vjolt_collide_trace.cpp
