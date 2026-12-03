@@ -409,7 +409,7 @@ def dxvk_tools_missing():
 
 def build_dxvk(name: str, cfg: dict, force: bool = False):
     """Build DXVK-native's d3d9 with meson/ninja and install it as bin/libdxvk_d3d9.so."""
-    print(f"\n=== Building target: {name} (meson) [{PLATFORM}] ===")
+    print(f"\nBuilding target: {name} (meson) [{PLATFORM}]")
     missing = dxvk_tools_missing()
     if missing:
         print(f"  [ERROR] {name} needs: {', '.join(missing)} (apt install meson ninja-build glslang-tools)")
@@ -921,7 +921,7 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
     cfg = merge_platform_cfg(cfg)
     if cfg["type"] == "meson":
         return build_dxvk(name, cfg, force)
-    print(f"\n=== Building target: {name} ({cfg['type']}) [{PLATFORM}] ===")
+    print(f"\nBuilding target: {name} ({cfg['type']}) [{PLATFORM}] ===")
     vpc_data = {"files": [], "defines": [], "includes": [], "libs": [], "sys_libs": [], "frameworks": []}
     if cfg.get("vpc"):
         extra_conds = dict(cfg.get("vpc_conds", {}))
