@@ -292,6 +292,21 @@ def dll_name(base: str, tier_lib: bool = False) -> str:
     return f"{prefix}{base}{P['dll_ext']}"
 
 
+def git_apply(repo: Path, patch: Path, *flags, check=True) -> int:
+    """`git apply` a committed patch, fed through stdin with LF line endings.
+
+    Git for Windows' default core.autocrlf=true checks the patch out with CRLF,
+    which then matches none of the (LF) lines in the fetched sources.
+    """
+    data = patch.read_bytes().replace(b"\r\n", b"\n")
+    rc = subprocess.run(["git", "-C", str(repo), "apply", *flags, "-"], input=data,
+                        stdout=subprocess.DEVNULL if not check else None,
+                        stderr=subprocess.DEVNULL if not check else None).returncode
+    if check and rc != 0:
+        sys.exit(f"error: {patch.name} does not apply to {repo}")
+    return rc
+
+
 def ensure_responserules():
     """Sparse-clone the Mapbase ResponseRules runtime at a pinned commit and patch it."""
     if not (RR_DIR / RR_SUBDIR).is_dir():
@@ -300,12 +315,11 @@ def ensure_responserules():
         subprocess.check_call(["git", "-C", str(RR_DIR), "sparse-checkout", "set", "--no-cone", RR_SUBDIR])
         subprocess.check_call(["git", "-C", str(RR_DIR), "checkout", RR_COMMIT])
     if RR_PATCH.exists() and RR_PATCH.stat().st_size:
-        rc = subprocess.run(["git", "-C", str(RR_DIR), "apply", "--reverse", "--check", str(RR_PATCH)],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+        rc = git_apply(RR_DIR, RR_PATCH, "--reverse", "--check", check=False)
         if rc != 0:
             subprocess.check_call(["git", "-C", str(RR_DIR), "checkout", "-q", "--", "."])
             print("Applying thirdparty/patches/responserules-runtime-portal2.patch ...")
-            subprocess.check_call(["git", "-C", str(RR_DIR), "apply", str(RR_PATCH)])
+            git_apply(RR_DIR, RR_PATCH)
 
 
 def rr_sources():
@@ -321,13 +335,12 @@ def ensure_jolt():
         subprocess.check_call(["git", "-C", str(JOLT_DIR), "checkout", JOLT_COMMIT])
         subprocess.check_call(["git", "-C", str(JOLT_DIR), "submodule", "update", "--init", "--recursive"])
     # Apply patch if not already applied.
-    rc = subprocess.run(["git", "-C", str(JOLT_DIR), "apply", "--reverse", "--check", str(JOLT_PATCH)],
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+    rc = git_apply(JOLT_DIR, JOLT_PATCH, "--reverse", "--check", check=False)
     if rc != 0:
         # Patch changed since the clone was patched: start from the pinned commit again.
         subprocess.check_call(["git", "-C", str(JOLT_DIR), "checkout", "-q", "--", "."])
         print("Applying thirdparty/patches/vphysics-jolt-portal2.patch ...")
-        subprocess.check_call(["git", "-C", str(JOLT_DIR), "apply", str(JOLT_PATCH)])
+        git_apply(JOLT_DIR, JOLT_PATCH)
 
 
 _dir_listing_cache = {}

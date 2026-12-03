@@ -1,1 +1,4 @@
 lib/common/maya/2009/libfbxfilesdk.lib filter=lfs diff=lfs merge=lfs -text
+
+# Patches for fetched LF sources must stay LF on Windows checkouts.
+*.patch text eol=lf
