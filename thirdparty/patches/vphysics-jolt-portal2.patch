@@ -1,8 +1,8 @@
 diff --git a/vphysics_jolt/vjolt_collide_trace.cpp b/vphysics_jolt/vjolt_collide_trace.cpp
-index 30468b4..7ba0c03 100644
+index aaa69c1..8d180a3 100644
 --- a/vphysics_jolt/vjolt_collide_trace.cpp
 +++ b/vphysics_jolt/vjolt_collide_trace.cpp
-@@ -211,7 +211,8 @@ public:
+@@ -221,7 +221,8 @@ public:
  		const uint32 contents = m_pConvexInfo ? m_pConvexInfo->GetContents( gameData ) : CONTENTS_SOLID;
  
  		// Ensure that the contents filter was used
@@ -12,7 +12,7 @@ index 30468b4..7ba0c03 100644
  
  #if 0
  		// Test if this collision is closer than the previous one
-@@ -238,7 +239,7 @@ public:
+@@ -248,7 +249,7 @@ public:
  		if ( theirEarlyOut < 0.0f )
  			m_bStartSolid = true;
  
@@ -21,8 +21,8 @@ index 30468b4..7ba0c03 100644
  		{
  			// Test if this collision is closer than the previous one
  			const float ourEarlyOut = GetEarlyOutFraction();
-@@ -302,7 +303,8 @@ public:
- 		const uint32 gameData = static_cast<uint32>( m_pShape->GetSubShapeUserData( inResult.mSubShapeID2 ) );
+@@ -312,7 +313,8 @@ public:
+ 		const uint32 gameData = GetSubShapeGameData( m_pShape, inResult.mSubShapeID2 );
  		const uint32 contents = m_pConvexInfo ? m_pConvexInfo->GetContents( gameData ) : CONTENTS_SOLID;
  
 -		VJoltAssert( contents & m_ContentsMask );
@@ -31,7 +31,7 @@ index 30468b4..7ba0c03 100644
  
  		if ( inResult.GetEarlyOutFraction() < GetEarlyOutFraction() )
  		{
-@@ -624,14 +626,13 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
+@@ -635,14 +637,13 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
  	JPH::BoxShape boxShape( halfExtent, kMaxConvexRadius );
  
  	JPH::CollideShapeSettings settings;
@@ -48,7 +48,7 @@ index 30468b4..7ba0c03 100644
  		JPH::SubShapeIDCreator(), JPH::SubShapeIDCreator(),
  		settings, collector );
  
-@@ -643,7 +644,7 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
+@@ -654,7 +655,7 @@ static void CollideBoxVsShape( const Ray_t &ray, uint32 contentsMask, IConvexInf
  
  	if ( collector.m_DidHit )
  	{
@@ -57,18 +57,19 @@ index 30468b4..7ba0c03 100644
  		pTrace->plane.normal = Vector( normal.GetX(), normal.GetY(), normal.GetZ() );
  		pTrace->plane.dist = DotProduct( pTrace->endpos, pTrace->plane.normal );
  
-@@ -784,8 +785,7 @@ static void TraceBase( const Ray_t &ray, uint32 contentsMask, IConvexInfo *pConv
- 	{
- 		if ( isCollide )
+@@ -797,7 +798,9 @@ static void TraceBase( const Ray_t &ray, uint32 contentsMask, IConvexInfo *pConv
  		{
--			// TODO(Slart): This should be CollideBoxVsShape, but I can't remember why it wasn't good enough...
--			CastBoxVsShape( ray, contentsMask, pConvexInfo, pCollide, collideOrigin, collideAngles, pTrace );
+ 			// TODO(Slart): This should be CollideBoxVsShape, but I can't remember why it wasn't good enough...
+ 			// RaphaelIT7: We need to use JPH::EBackFaceMode::CollideWithBackFaces because else the traces the engine uses to determent if you can unduck fail.
+-			CastBoxVsShape( ray, contentsMask, pConvexInfo, pCollide, collideOrigin, collideAngles, pTrace, true );
++			// Portal 2: zero-length overlap tests must be true overlap tests so parented
++			// SOLID_VPHYSICS triggers (and things resting exactly on surfaces) register.
 +			CollideBoxVsShape( ray, contentsMask, pConvexInfo, pCollide, collideOrigin, collideAngles, pTrace );
  		}
  		else
  		{
 diff --git a/vphysics_jolt/vjolt_controller_player.cpp b/vphysics_jolt/vjolt_controller_player.cpp
-index 9b3a1c0..2842cc6 100644
+index 5bf8d0c..6652adf 100644
 --- a/vphysics_jolt/vjolt_controller_player.cpp
 +++ b/vphysics_jolt/vjolt_controller_player.cpp
 @@ -97,21 +97,10 @@ bool JoltPhysicsPlayerController::IsInContact()
@@ -97,7 +98,7 @@ index 9b3a1c0..2842cc6 100644
  }
  
  //-------------------------------------------------------------------------------------------------
-@@ -422,10 +411,10 @@ void JoltPhysicsPlayerController::OnPostSimulate( float flDeltaTime )
+@@ -451,9 +440,9 @@ void JoltPhysicsPlayerController::OnPostSimulate( float flDeltaTime )
  {
  	m_pCharacter->PostSimulation( vjolt_player_collision_tolerance.GetFloat() );
  
@@ -105,26 +106,24 @@ index 9b3a1c0..2842cc6 100644
 +	// Calculate effective velocity (use Jolt's post-solver linear velocity to avoid depenetration spikes)
  	Vector vNewPosition = JoltToSource::Distance( m_pCharacter->GetPosition() );
 -	Vector vNewVelocity = ( vNewPosition - m_vOldPosition ) / flDeltaTime;
--	AngularImpulse vAngularImpulse;
 +	Vector vNewVelocity = JoltToSource::Distance( m_pCharacter->GetLinearVelocity() );
-+	AngularImpulse vAngularImpulse = vec3_origin;
+ 	AngularImpulse vAngularImpulse = vec3_origin;
  
  	m_pObject->SetPosition( vNewPosition, QAngle(), false );
- 	m_pObject->SetVelocity( &vNewVelocity, &vAngularImpulse );
 diff --git a/vphysics_jolt/vjolt_environment.cpp b/vphysics_jolt/vjolt_environment.cpp
-index 036d294..7d395b6 100644
+index c15b735..0964fc2 100755
 --- a/vphysics_jolt/vjolt_environment.cpp
 +++ b/vphysics_jolt/vjolt_environment.cpp
-@@ -251,7 +251,7 @@ JoltPhysicsEnvironment::~JoltPhysicsEnvironment()
+@@ -261,7 +261,7 @@ JoltPhysicsEnvironment::~JoltPhysicsEnvironment()
  	{
  		JPH::Body *pBody = m_PhysicsSystem.GetBodyLockInterfaceNoLock().TryGetBody( m_CachedBodies[ i ] );
  		JoltPhysicsObject *pObject = reinterpret_cast< JoltPhysicsObject * >( pBody->GetUserData() );
 -		RemoveBodyAndDeleteObject( pObject );
 +		RemoveBodyAndDeleteObject( pObject, false );
  	}
- }
  
-@@ -1467,10 +1467,30 @@ void JoltPhysicsEnvironment::RemoveDirtyStaticBody( const JPH::BodyID &id )
+ 	m_PhysicsSystem.RemoveStepListener( m_pDragController );
+@@ -1570,10 +1570,30 @@ void JoltPhysicsEnvironment::RemoveDirtyStaticBody( const JPH::BodyID &id )
  
  //-------------------------------------------------------------------------------------------------
  
@@ -157,10 +156,10 @@ index 036d294..7d395b6 100644
  }
  
 diff --git a/vphysics_jolt/vjolt_environment.h b/vphysics_jolt/vjolt_environment.h
-index 676847e..f36888f 100644
+index 6f9e3aa..64d911e 100644
 --- a/vphysics_jolt/vjolt_environment.h
 +++ b/vphysics_jolt/vjolt_environment.h
-@@ -171,7 +171,7 @@ public:
+@@ -204,7 +204,7 @@ public:
  
  private:
  
@@ -170,10 +169,10 @@ index 676847e..f36888f 100644
  
  	template <typename T>
 diff --git a/vphysics_jolt/vjolt_interface.cpp b/vphysics_jolt/vjolt_interface.cpp
-index 49c6db0..e7d47c9 100644
+index b4b5e7a..18165ef 100644
 --- a/vphysics_jolt/vjolt_interface.cpp
 +++ b/vphysics_jolt/vjolt_interface.cpp
-@@ -196,6 +196,6 @@ bool JoltPhysicsInterface::OnAssert( const char *inExpression, const char *inMes
+@@ -256,6 +256,6 @@ bool JoltPhysicsInterface::OnAssert( const char *inExpression, const char *inMes
  {
  	const char *message = inMessage ? inMessage : inExpression;
  	(void) message;
@@ -182,10 +181,10 @@ index 49c6db0..e7d47c9 100644
  	return false;
  }
 diff --git a/vphysics_jolt/vjolt_object.cpp b/vphysics_jolt/vjolt_object.cpp
-index b9085ac..1abd21b 100644
+index c97cd8c..5686a78 100755
 --- a/vphysics_jolt/vjolt_object.cpp
 +++ b/vphysics_jolt/vjolt_object.cpp
-@@ -37,7 +37,7 @@ JoltPhysicsObject::JoltPhysicsObject( JPH::Body *pBody, JoltPhysicsEnvironment *
+@@ -72,7 +72,7 @@ JoltPhysicsObject::JoltPhysicsObject( JPH::Body *pBody, JoltPhysicsEnvironment *
  	// Assert that m_pGameData is the first element, some games
  	// decide to just read this directly by offsetting by the vtable size
  	// instead of calling GetGameData().
@@ -194,7 +193,7 @@ index b9085ac..1abd21b 100644
  
  	// Set the body's userdata as ourselves
  	pBody->SetUserData( reinterpret_cast<uint64>( this ) );
-@@ -159,8 +159,21 @@ void JoltPhysicsObject::EnableCollisions( bool enable )
+@@ -238,8 +238,21 @@ void JoltPhysicsObject::EnableCollisions( bool enable )
  {
  	// Josh:
  	// When collisions are disabled, they disable for EVERYTHING, including against the world.

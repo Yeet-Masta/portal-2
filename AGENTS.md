@@ -30,7 +30,7 @@ python3 build.py --platform linux --opt all       # -O2 instead of -O1 -g (perf 
 - Build Linux from a Linux clone, not a copy of a Windows checkout: Windows folds case-distinct directories (`build_support/compat_inc/VGUI` vs `vgui`, so `vgui/VGUI.h` goes missing) and `core.autocrlf` gives `thirdparty/patches/*.patch` CRLF, which then fail to apply.
 - Dependency tracking is by mtime + `.d` files: touching a widely included header (`platform.h`, `ssemath.h`) rebuilds most of client/server.
 - build.py auto-fetches into gitignored dirs and patches:
-  - `thirdparty/vphysics-jolt/` (VPhysics-Jolt, pinned) + [thirdparty/patches/vphysics-jolt-portal2.patch](thirdparty/patches/vphysics-jolt-portal2.patch)
+  - `thirdparty/vphysics-jolt/` (RaphaelIT7's VPhysics-Jolt fork, `fixed` branch, pinned; build.py re-pins an existing clone when `JOLT_REPO`/`JOLT_COMMIT` change) + [thirdparty/patches/vphysics-jolt-portal2.patch](thirdparty/patches/vphysics-jolt-portal2.patch)
   - `thirdparty/mapbase-rr/` (Source SDK-licensed ResponseRules runtime from Mapbase, pinned) + [thirdparty/patches/responserules-runtime-portal2.patch](thirdparty/patches/responserules-runtime-portal2.patch)
   - To change either: edit the clone, then regenerate the patch, e.g. `git -C thirdparty/vphysics-jolt diff > thirdparty/patches/vphysics-jolt-portal2.patch`.
   - Linux only: `thirdparty/dxvk/` (DXVK `DXVK_TAG` in build.py, shallow clone with submodules, unpatched). togl's Vulkan bridge needs its headers; see "Vulkan Renderer (Linux)".
@@ -97,9 +97,9 @@ Ported from the macOS fork (`siemvk/portal-2-modern-Macos`, togl → DXVK-native
 ## Critical Port Invariants & Gotchas
 
 1. **`-UPORTAL2_PUZZLEMAKER` on `engine`, `client` and `server`** (build.py `undefines`). `engine/engine_inc.vpc` defines it, and a mismatch corrupts the `IBaseClientDLL` vtable (ESC menu, `AutoSave_Silent`). Fallback VScript stubs (`GetMapIndexInPlayOrder`, …) in `game/server/vscript_server.cpp` keep the retail DLC2 scripts from throwing Squirrel errors.
-2. **Physics is VPhysics-Jolt** (the 32-bit Havok vphysics isn't usable), built `-std=gnu++17` with `GAME_PORTAL2`. Our patch contains:
-   - Upstream `CreateFrictionSnapshot()` is a stub, so nothing wakes objects resting on a body that goes away. `JoltPhysicsObject::EnableCollisions(false)` (cube-dropper floors) and `RemoveBodyAndDeleteObject` (a vanishing hard-light bridge under a sleeping cube) call `ActivateBodiesInAABox` on the MOVING layer.
-   - Zero-length box overlap tests (`isCollide`) use `CollideBoxVsShape` with the box at `sTranslation(origin)` (upstream used the world origin) and accept zero-displacement hits, so parented `SOLID_VPHYSICS` triggers work. Contents-mask mismatches return instead of asserting.
+2. **Physics is VPhysics-Jolt** (the 32-bit Havok vphysics isn't usable), from RaphaelIT7's fork (drag controller, IVP-style shadow-controller clamping for held objects, real friction snapshots, newer Jolt), built `-std=gnu++17` with `GAME_PORTAL2`. Our patch contains:
+   - Jolt doesn't wake objects resting on a body that goes away. `JoltPhysicsObject::EnableCollisions(false)` (cube-dropper floors) and `RemoveBodyAndDeleteObject` (a vanishing hard-light bridge under a sleeping cube) call `ActivateBodiesInAABox` on the MOVING layer.
+   - Zero-length box overlap tests (`isCollide`) use `CollideBoxVsShape` with the box at `sTranslation(origin)` (upstream used the world origin) and accept zero-displacement hits, so parented `SOLID_VPHYSICS` triggers work (the fork uses a back-face `CastBoxVsShape` there for unduck traces; revisit if ducking gets stuck). Contents-mask mismatches return instead of asserting.
    - Jolt asserts print a `Warning` instead of breaking. The patch is shared with the macOS port (`patches/vphysics-jolt.patch` in Siemvk/portal-2-modern-Macos, minus its inline Min/Max block): keep the two in sync.
    - `JoltPhysicsPlayerController::MaxSpeed` uses a uniform per-axis clamp `Max(velocity.Length(), 100)`, and `OnPostSimulate` uses `GetLinearVelocity()`. Together these prevent cube-jump launches and getting stuck on floor bumps and buttons.
    - Portal 2 header compat (`build_support/compat_inc/vjolt_portal2_compat.h`, force-included): `Min`/`Max`/`Clamp`, `V_isdigit`, and `__builtin_offsetof`.

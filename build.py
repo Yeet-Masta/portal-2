@@ -76,8 +76,10 @@ FFMPEG_CONFIGURE = [
 ]
 
 JOLT_DIR = ROOT / "thirdparty" / "vphysics-jolt"
-JOLT_REPO = "https://github.com/misyltoad/VPhysics-Jolt"
-JOLT_COMMIT = "4c9016b0426ec5272e7b7b5e16ec7977bae22a9d"
+# RaphaelIT7's fork ("fixed" branch): drag controller, IVP-style shadow clamping, friction
+# snapshots, vehicle work and a much newer Jolt. Tailored to Portal 2 by JOLT_PATCH.
+JOLT_REPO = "https://github.com/RaphaelIT7/VPhysics-Jolt"
+JOLT_COMMIT = "cfabd9b3dcff90227ff2f342e8970fc89f2a638e"
 JOLT_PATCH = ROOT / "thirdparty" / "patches" / "vphysics-jolt-portal2.patch"
 
 # DXVK-native (Linux): optional Vulkan renderer. togl's DXVK_BRIDGE (togl/linuxwin/dxvk_bridge.cpp)
@@ -379,6 +381,15 @@ def ensure_jolt():
         print(f"Cloning VPhysics-Jolt into {JOLT_DIR} ...")
         subprocess.check_call(["git", "-c", "core.autocrlf=false", "clone", "--recursive", JOLT_REPO, str(JOLT_DIR)])
         subprocess.check_call(["git", "-C", str(JOLT_DIR), "checkout", JOLT_COMMIT])
+        subprocess.check_call(["git", "-C", str(JOLT_DIR), "submodule", "update", "--init", "--recursive"])
+    head = subprocess.run(["git", "-C", str(JOLT_DIR), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    if head != JOLT_COMMIT:
+        # JOLT_REPO/JOLT_COMMIT changed (e.g. the switch to RaphaelIT7's fork): re-pin the clone.
+        print(f"Re-pinning {JOLT_DIR} to {JOLT_REPO} @ {JOLT_COMMIT[:12]} ...")
+        subprocess.check_call(["git", "-C", str(JOLT_DIR), "checkout", "-q", "--", "."])
+        subprocess.check_call(["git", "-C", str(JOLT_DIR), "remote", "set-url", "origin", JOLT_REPO])
+        subprocess.check_call(["git", "-C", str(JOLT_DIR), "fetch", "origin", JOLT_COMMIT])
+        subprocess.check_call(["git", "-C", str(JOLT_DIR), "checkout", "-q", JOLT_COMMIT])
         subprocess.check_call(["git", "-C", str(JOLT_DIR), "submodule", "update", "--init", "--recursive"])
     # Apply patch if not already applied.
     rc = git_apply(JOLT_DIR, JOLT_PATCH, "--reverse", "--check", check=False)
@@ -1295,9 +1306,9 @@ def make_targets():
             "type": "dylib", "out": ("bin", "vphysics"),
             "extra_files": ["public/collisionutils.cpp", "public/filesystem_helpers.cpp"] + [
                 f"thirdparty/vphysics-jolt/vphysics_jolt/vjolt_{n}.cpp" for n in (
-                    "collide", "collide_trace", "constraints", "controller_fluid", "controller_motion",
+                    "collide", "collide_trace", "constraints", "controller_drag", "controller_fluid", "controller_motion",
                     "controller_player", "controller_vehicle", "controller_shadow", "debugrender",
-                    "environment", "friction", "interface", "keyvalues_schema", "object",
+                    "environment", "friction", "interface", "keyvalues_schema", "listener_contact", "object",
                     "objectpairhash", "parse", "querymodel", "surfaceprops")
             ],
             "includes": ["thirdparty/vphysics-jolt/vphysics_jolt", "thirdparty/vphysics-jolt/joltphysics/src"],
