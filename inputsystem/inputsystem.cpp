@@ -1721,13 +1721,16 @@ LRESULT CInputSystem::WindowProc( HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
 		{
 			if ( m_bRawInputSupported )
 			{
-				UINT dwSize = 40;
-				static BYTE lpb[40];
+				// sizeof( RAWINPUT ), not the old hard-coded 40: on 64-bit the header is
+				// 24 bytes and a mouse RAWINPUT is 48, so a 40-byte buffer made every
+				// GetRawInputData call fail and m_rawinput 1 never moved the view.
+				RAWINPUT rawBuffer;
+				UINT dwSize = sizeof( rawBuffer );
 
-				pfnGetRawInputData((HRAWINPUT)lParam, RID_INPUT, lpb, &dwSize, sizeof(RAWINPUTHEADER));
+				UINT nRead = pfnGetRawInputData((HRAWINPUT)lParam, RID_INPUT, &rawBuffer, &dwSize, sizeof(RAWINPUTHEADER));
 
-				RAWINPUT* raw = (RAWINPUT*)lpb;
-				if (raw->header.dwType == RIM_TYPEMOUSE) 
+				RAWINPUT* raw = &rawBuffer;
+				if ( nRead != (UINT)-1 && nRead >= sizeof( RAWINPUTHEADER ) && raw->header.dwType == RIM_TYPEMOUSE ) 
 				{
 					m_mouseRawAccumX += raw->data.mouse.lLastX;
 					m_mouseRawAccumY += raw->data.mouse.lLastY;
