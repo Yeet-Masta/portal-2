@@ -2338,7 +2338,7 @@ int Menu::GetCurrentlyHighlightedItem()
 //-----------------------------------------------------------------------------
 void Menu::OnCursorEnteredMenuItem(int VPanel)
 {
-	VPANEL menuItem = (VPANEL)VPanel;
+	VPANEL menuItem = ivgui()->HandleToPanel(VPanel);
 	// if we are in mouse mode
 	if (m_iInputMode == MOUSE)
 	{
@@ -2356,7 +2356,7 @@ void Menu::OnCursorEnteredMenuItem(int VPanel)
 //-----------------------------------------------------------------------------
 void Menu::OnCursorExitedMenuItem(int VPanel)
 {
-	VPANEL menuItem = (VPANEL)VPanel;
+	VPANEL menuItem = ivgui()->HandleToPanel(VPanel);
 	// only care if we are in mouse mode
 	if (m_iInputMode == MOUSE)
 	{
