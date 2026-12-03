@@ -21,6 +21,118 @@
 
 #include "tier0/icommandline.h"
 #include "tier0/memdbgon.h"
+#ifdef DXVK_BRIDGE
+#include "dxvk_bridge.h"
+#include "togl/vulkanrenderer.h"
+
+static inline const DxvkRect *ToglToVkRect( const RECT *r, DxvkRect &out )
+{
+	if ( !r ) return NULL;
+	out.left = r->left; out.top = r->top; out.right = r->right; out.bottom = r->bottom;
+	return &out;
+}
+
+static inline const DxvkBox *ToglToVkBox( const D3DBOX *b, DxvkBox &out )
+{
+	if ( !b ) return NULL;
+	out.left = b->Left; out.top = b->Top; out.right = b->Right;
+	out.bottom = b->Bottom; out.front = b->Front; out.back = b->Back;
+	return &out;
+}
+
+static inline void ToglToVkPP( const D3DPRESENT_PARAMETERS &pp, DxvkPresentParams &out )
+{
+	out.backBufferWidth = pp.BackBufferWidth;
+	out.backBufferHeight = pp.BackBufferHeight;
+	out.backBufferFormat = (uint32_t)pp.BackBufferFormat;
+	out.backBufferCount = pp.BackBufferCount;
+	out.multiSampleType = (uint32_t)pp.MultiSampleType;
+	out.multiSampleQuality = pp.MultiSampleQuality;
+	out.swapEffect = (uint32_t)pp.SwapEffect;
+	out.hDeviceWindow = (void *)pp.hDeviceWindow;
+	out.windowed = pp.Windowed ? 1 : 0;
+	out.enableAutoDepthStencil = pp.EnableAutoDepthStencil ? 1 : 0;
+	out.autoDepthStencilFormat = (uint32_t)pp.AutoDepthStencilFormat;
+	out.flags = pp.Flags;
+	out.fullScreenRefreshRate = pp.FullScreen_RefreshRateInHz;
+	out.presentationInterval = pp.PresentationInterval;
+}
+
+static inline void VkCapsToTogl( const DxvkCaps &c, D3DCAPS9 *o )
+{
+	memset( o, 0, sizeof( *o ) );
+	o->DeviceType = (D3DDEVTYPE)c.DeviceType;
+	o->Caps = c.Caps;
+	o->Caps2 = c.Caps2;
+	o->CursorCaps = c.CursorCaps;
+	o->DevCaps = c.DevCaps;
+	o->PrimitiveMiscCaps = c.PrimitiveMiscCaps;
+	o->RasterCaps = c.RasterCaps;
+	o->TextureCaps = c.TextureCaps;
+	o->TextureFilterCaps = c.TextureFilterCaps;
+	o->MaxTextureWidth = c.MaxTextureWidth;
+	o->MaxTextureHeight = c.MaxTextureHeight;
+	o->MaxVolumeExtent = c.MaxVolumeExtent;
+	o->MaxTextureAspectRatio = c.MaxTextureAspectRatio;
+	o->MaxAnisotropy = c.MaxAnisotropy;
+	o->TextureOpCaps = c.TextureOpCaps;
+	o->MaxTextureBlendStages = c.MaxTextureBlendStages;
+	o->MaxSimultaneousTextures = c.MaxSimultaneousTextures;
+	o->VertexProcessingCaps = c.VertexProcessingCaps;
+	o->MaxActiveLights = c.MaxActiveLights;
+	o->MaxUserClipPlanes = c.MaxUserClipPlanes;
+	o->MaxVertexBlendMatrices = c.MaxVertexBlendMatrices;
+	o->MaxVertexBlendMatrixIndex = c.MaxVertexBlendMatrixIndex;
+	o->MaxPrimitiveCount = c.MaxPrimitiveCount;
+	o->MaxStreams = c.MaxStreams;
+	o->VertexShaderVersion = c.VertexShaderVersion;
+	o->MaxVertexShaderConst = c.MaxVertexShaderConst;
+	o->PixelShaderVersion = c.PixelShaderVersion;
+	o->DevCaps2 = c.DevCaps2;
+	o->PS20Caps.Caps = c.PS20Caps_Caps;
+	o->PS20Caps.DynamicFlowControlDepth = c.PS20Caps_DynamicFlowControlDepth;
+	o->PS20Caps.NumTemps = c.PS20Caps_NumTemps;
+	o->PS20Caps.StaticFlowControlDepth = c.PS20Caps_StaticFlowControlDepth;
+	o->PS20Caps.NumInstructionSlots = c.PS20Caps_NumInstructionSlots;
+	o->NumSimultaneousRTs = c.NumSimultaneousRTs;
+	o->MaxVertexShader30InstructionSlots = c.MaxVertexShader30InstructionSlots;
+	o->MaxPixelShader30InstructionSlots = c.MaxPixelShader30InstructionSlots;
+	o->FakeSRGBWrite = 0;
+	o->MixedSizeTargets = 1;
+	o->CanDoSRGBReadFromRTs = 1;
+}
+
+static inline void VkSurfDescToTogl( const DxvkSurfaceDesc &d, D3DSURFACE_DESC *o )
+{
+	o->Format = (D3DFORMAT)d.format;
+	o->Type = (D3DRESOURCETYPE)d.type;
+	o->Usage = d.usage;
+	o->Pool = (D3DPOOL)d.pool;
+	o->MultiSampleType = (D3DMULTISAMPLE_TYPE)d.multiSampleType;
+	o->MultiSampleQuality = d.multiSampleQuality;
+	o->Width = d.width;
+	o->Height = d.height;
+}
+
+static inline IDirect3DSurface9 *WrapVkSurface( IDirect3DDevice9 *dev, void *pVkSurf )
+{
+	if ( !pVkSurf ) return NULL;
+	IDirect3DSurface9 *surf = new IDirect3DSurface9;
+	surf->m_device = dev;
+	surf->m_restype = D3DRTYPE_SURFACE;
+	surf->m_tex = NULL;
+	surf->m_face = 0;
+	surf->m_mip = 0;
+	surf->m_pVk = pVkSurf;
+	DxvkSurfaceDesc d = {};
+	if ( DxvkBridge_SurfGetDesc( pVkSurf, &d ) == S_OK )
+		VkSurfDescToTogl( d, &surf->m_desc );
+	else
+		memset( &surf->m_desc, 0, sizeof( surf->m_desc ) );
+	return surf;
+}
+
+#endif
 
 #ifdef USE_ACTUAL_DX
 
@@ -251,6 +363,14 @@ DWORD IDirect3DResource9::SetPriority(DWORD PriorityNew)
 
 IDirect3DBaseTexture9::~IDirect3DBaseTexture9()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkBridge_Release( m_pVk );
+		m_pVk = NULL;
+		return;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(( ">-A- ~IDirect3DBaseTexture9" ));
@@ -296,6 +416,9 @@ D3DRESOURCETYPE IDirect3DBaseTexture9::GetType()
 
 DWORD IDirect3DBaseTexture9::GetLevelCount()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_TexGetLevelCount( m_pVk );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 
@@ -304,6 +427,15 @@ DWORD IDirect3DBaseTexture9::GetLevelCount()
 
 HRESULT IDirect3DBaseTexture9::GetLevelDesc(UINT Level,D3DSURFACE_DESC *pDesc)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		*pDesc = m_descZero;
+		pDesc->Width = MAX( 1u, m_descZero.Width >> Level );
+		pDesc->Height = MAX( 1u, m_descZero.Height >> Level );
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 
@@ -332,6 +464,21 @@ HRESULT IDirect3DBaseTexture9::GetLevelDesc(UINT Level,D3DSURFACE_DESC *pDesc)
 
 HRESULT IDirect3DDevice9::CreateTexture(UINT Width,UINT Height,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DTexture9** ppTexture,VD3DHANDLE* pSharedHandle, char *pDebugLabel )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		void *vkTex = NULL;
+		HRESULT hr = DxvkBridge_CreateTexture( m_pVk, Width, Height, Levels, Usage, (uint32_t)Format, (uint32_t)Pool, &vkTex );
+		if ( hr != S_OK || !vkTex ) { *ppTexture = NULL; return hr; }
+		IDirect3DTexture9 *t = new IDirect3DTexture9;
+		t->m_device = this; t->m_restype = D3DRTYPE_TEXTURE; t->m_tex = NULL; t->m_surfZero = NULL; t->m_pVk = vkTex;
+		t->m_descZero.Format = Format; t->m_descZero.Type = D3DRTYPE_TEXTURE; t->m_descZero.Usage = Usage;
+		t->m_descZero.Pool = Pool; t->m_descZero.MultiSampleType = D3DMULTISAMPLE_NONE; t->m_descZero.MultiSampleQuality = 0;
+		t->m_descZero.Width = Width; t->m_descZero.Height = Height;
+		*ppTexture = t;
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 
@@ -456,6 +603,10 @@ HRESULT IDirect3DDevice9::CreateTexture(UINT Width,UINT Height,UINT Levels,DWORD
 
 IDirect3DTexture9::~IDirect3DTexture9()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return;
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	
@@ -482,6 +633,15 @@ IDirect3DTexture9::~IDirect3DTexture9()
 
 HRESULT IDirect3DTexture9::LockRect(UINT Level,D3DLOCKED_RECT* pLockedRect,CONST RECT* pRect,DWORD Flags)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkRect r; DxvkLockedRect lr = {};
+		HRESULT hr = DxvkBridge_TexLockRect( m_pVk, Level, &lr, ToglToVkRect( pRect, r ), Flags );
+		if ( hr == S_OK && pLockedRect ) { pLockedRect->Pitch = lr.pitch; pLockedRect->pBits = lr.pBits; }
+		return hr;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	DXABSTRACT_BREAK_ON_ERROR();
@@ -490,6 +650,9 @@ HRESULT IDirect3DTexture9::LockRect(UINT Level,D3DLOCKED_RECT* pLockedRect,CONST
 
 HRESULT IDirect3DTexture9::UnlockRect(UINT Level)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_TexUnlockRect( m_pVk, Level );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	DXABSTRACT_BREAK_ON_ERROR();
@@ -498,6 +661,16 @@ HRESULT IDirect3DTexture9::UnlockRect(UINT Level)
 
 HRESULT IDirect3DTexture9::GetSurfaceLevel(UINT Level,IDirect3DSurface9** ppSurfaceLevel)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		void *vkSurf = NULL;
+		HRESULT hr = DxvkBridge_TexGetSurfaceLevel( m_pVk, Level, &vkSurf );
+		if ( hr != S_OK || !vkSurf ) { *ppSurfaceLevel = NULL; return hr; }
+		*ppSurfaceLevel = WrapVkSurface( m_device, vkSurf );
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	// we create and pass back a surface, and the client is on the hook to release it.  tidy.
@@ -537,6 +710,22 @@ HRESULT IDirect3DTexture9::GetSurfaceLevel(UINT Level,IDirect3DSurface9** ppSurf
 
 HRESULT IDirect3DDevice9::CreateCubeTexture(UINT EdgeLength,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DCubeTexture9** ppCubeTexture,VD3DHANDLE* pSharedHandle, char *pDebugLabel)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		void *vkTex = NULL;
+		HRESULT hr = DxvkBridge_CreateCubeTexture( m_pVk, EdgeLength, Levels, Usage, (uint32_t)Format, (uint32_t)Pool, &vkTex );
+		if ( hr != S_OK || !vkTex ) { *ppCubeTexture = NULL; return hr; }
+		IDirect3DCubeTexture9 *t = new IDirect3DCubeTexture9;
+		t->m_device = this; t->m_restype = D3DRTYPE_CUBETEXTURE; t->m_tex = NULL; t->m_pVk = vkTex;
+		memset( t->m_surfZero, 0, sizeof( t->m_surfZero ) );
+		t->m_descZero.Format = Format; t->m_descZero.Type = D3DRTYPE_CUBETEXTURE; t->m_descZero.Usage = Usage;
+		t->m_descZero.Pool = Pool; t->m_descZero.MultiSampleType = D3DMULTISAMPLE_NONE; t->m_descZero.MultiSampleQuality = 0;
+		t->m_descZero.Width = EdgeLength; t->m_descZero.Height = EdgeLength;
+		*ppCubeTexture = t;
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	Assert( m_ctx->m_nCurOwnerThreadId == ThreadGetCurrentId() );
 	GLMPRINTF((">-A-  IDirect3DDevice9::CreateCubeTexture"));
@@ -641,6 +830,10 @@ HRESULT IDirect3DDevice9::CreateCubeTexture(UINT EdgeLength,UINT Levels,DWORD Us
 
 IDirect3DCubeTexture9::~IDirect3DCubeTexture9()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return;
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(( ">-A- ~IDirect3DCubeTexture9" ));
@@ -678,6 +871,16 @@ IDirect3DCubeTexture9::~IDirect3DCubeTexture9()
 
 HRESULT IDirect3DCubeTexture9::GetCubeMapSurface(D3DCUBEMAP_FACES FaceType,UINT Level,IDirect3DSurface9** ppCubeMapSurface)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		void *vkSurf = NULL;
+		HRESULT hr = DxvkBridge_CubeGetSurface( m_pVk, (uint32_t)FaceType, Level, &vkSurf );
+		if ( hr != S_OK || !vkSurf ) { *ppCubeMapSurface = NULL; return hr; }
+		*ppCubeMapSurface = WrapVkSurface( m_device, vkSurf );
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	// we create and pass back a surface, and the client is on the hook to release it...
@@ -706,6 +909,15 @@ HRESULT IDirect3DCubeTexture9::GetCubeMapSurface(D3DCUBEMAP_FACES FaceType,UINT 
 
 HRESULT IDirect3DCubeTexture9::GetLevelDesc(UINT Level,D3DSURFACE_DESC *pDesc)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		*pDesc = m_descZero;
+		pDesc->Width = MAX( 1u, m_descZero.Width >> Level );
+		pDesc->Height = MAX( 1u, m_descZero.Height >> Level );
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	Assert (Level < static_cast<uint>(m_tex->m_layout->m_mipCount));
 
@@ -733,6 +945,22 @@ HRESULT IDirect3DCubeTexture9::GetLevelDesc(UINT Level,D3DSURFACE_DESC *pDesc)
 
 HRESULT IDirect3DDevice9::CreateVolumeTexture(UINT Width,UINT Height,UINT Depth,UINT Levels,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DVolumeTexture9** ppVolumeTexture,VD3DHANDLE* pSharedHandle, char *pDebugLabel)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		void *vkTex = NULL;
+		HRESULT hr = DxvkBridge_CreateVolumeTexture( m_pVk, Width, Height, Depth, Levels, Usage, (uint32_t)Format, (uint32_t)Pool, &vkTex );
+		if ( hr != S_OK || !vkTex ) { *ppVolumeTexture = NULL; return hr; }
+		IDirect3DVolumeTexture9 *t = new IDirect3DVolumeTexture9;
+		t->m_device = this; t->m_restype = D3DRTYPE_VOLUMETEXTURE; t->m_tex = NULL; t->m_surfZero = NULL; t->m_pVk = vkTex;
+		t->m_volDescZero.Format = Format; t->m_volDescZero.Type = D3DRTYPE_VOLUMETEXTURE; t->m_volDescZero.Usage = Usage;
+		t->m_volDescZero.Pool = Pool; t->m_volDescZero.Width = Width; t->m_volDescZero.Height = Height; t->m_volDescZero.Depth = Depth;
+		t->m_descZero.Format = Format; t->m_descZero.Type = D3DRTYPE_VOLUMETEXTURE; t->m_descZero.Usage = Usage;
+		t->m_descZero.Pool = Pool; t->m_descZero.Width = Width; t->m_descZero.Height = Height;
+		*ppVolumeTexture = t;
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF((">-A-  IDirect3DDevice9::CreateVolumeTexture"));
 	// set dxtex->m_restype to D3DRTYPE_VOLUMETEXTURE...
@@ -844,6 +1072,10 @@ HRESULT IDirect3DDevice9::CreateVolumeTexture(UINT Width,UINT Height,UINT Depth,
 
 IDirect3DVolumeTexture9::~IDirect3DVolumeTexture9()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return;
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF((">-A-  ~IDirect3DVolumeTexture9"));
 
@@ -868,6 +1100,15 @@ IDirect3DVolumeTexture9::~IDirect3DVolumeTexture9()
 
 HRESULT IDirect3DVolumeTexture9::LockBox(UINT Level,D3DLOCKED_BOX* pLockedVolume,CONST D3DBOX* pBox,DWORD Flags)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkBox b; DxvkLockedBox lb = {};
+		HRESULT hr = DxvkBridge_VolLockBox( m_pVk, Level, &lb, ToglToVkBox( pBox, b ), Flags );
+		if ( hr == S_OK && pLockedVolume ) { pLockedVolume->RowPitch = lb.rowPitch; pLockedVolume->SlicePitch = lb.slicePitch; pLockedVolume->pBits = lb.pBits; }
+		return hr;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 
@@ -900,6 +1141,9 @@ HRESULT IDirect3DVolumeTexture9::LockBox(UINT Level,D3DLOCKED_BOX* pLockedVolume
 
 HRESULT IDirect3DVolumeTexture9::UnlockBox(UINT Level)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_VolUnlockBox( m_pVk, Level );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 
@@ -917,6 +1161,16 @@ HRESULT IDirect3DVolumeTexture9::UnlockBox(UINT Level)
 
 HRESULT IDirect3DVolumeTexture9::GetLevelDesc( UINT Level, D3DVOLUME_DESC *pDesc )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		*pDesc = m_volDescZero;
+		pDesc->Width = MAX( 1u, m_volDescZero.Width >> Level );
+		pDesc->Height = MAX( 1u, m_volDescZero.Height >> Level );
+		pDesc->Depth = MAX( 1u, m_volDescZero.Depth >> Level );
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 
@@ -949,6 +1203,14 @@ HRESULT IDirect3DVolumeTexture9::GetLevelDesc( UINT Level, D3DVOLUME_DESC *pDesc
 
 IDirect3DSurface9::~IDirect3DSurface9()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkBridge_Release( m_pVk );
+		m_pVk = NULL;
+		return;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 
@@ -995,6 +1257,15 @@ IDirect3DSurface9::~IDirect3DSurface9()
 
 HRESULT IDirect3DSurface9::LockRect(D3DLOCKED_RECT* pLockedRect,CONST RECT* pRect,DWORD Flags)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkRect r; DxvkLockedRect lr = {};
+		HRESULT hr = DxvkBridge_SurfLockRect( m_pVk, &lr, ToglToVkRect( pRect, r ), Flags );
+		if ( hr == S_OK && pLockedRect ) { pLockedRect->Pitch = lr.pitch; pLockedRect->pBits = lr.pBits; }
+		return hr;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMTexLockParams lockreq;
@@ -1031,6 +1302,9 @@ HRESULT IDirect3DSurface9::LockRect(D3DLOCKED_RECT* pLockedRect,CONST RECT* pRec
 
 HRESULT IDirect3DSurface9::UnlockRect()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SurfUnlockRect( m_pVk );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMTexLockParams lockreq;
@@ -1047,6 +1321,9 @@ HRESULT IDirect3DSurface9::UnlockRect()
 
 HRESULT IDirect3DSurface9::GetDesc(D3DSURFACE_DESC *pDesc)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) { *pDesc = m_desc; return S_OK; }
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	*pDesc = m_desc;
@@ -1065,12 +1342,23 @@ HRESULT IDirect3DSurface9::GetDesc(D3DSURFACE_DESC *pDesc)
 
 IDirect3D9::~IDirect3D9()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkBridge_Release( m_pVk );
+		m_pVk = NULL;
+		return;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF(("-A-  ~IDirect3D9 - signpost"));
 }
 
 UINT IDirect3D9::GetAdapterCount()
 {	
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_GetAdapterCount( m_pVk );	
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GLMgr::NewGLMgr();				// init GL manager
 
@@ -1185,6 +1473,15 @@ static void FillD3DCaps9( const GLMRendererInfoFields &glmRendererInfo, D3DCAPS9
 
 HRESULT IDirect3D9::GetDeviceCaps(UINT Adapter, D3DDEVTYPE DeviceType, D3DCAPS9* pCaps)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkCaps c = {};
+		HRESULT hr = DxvkBridge_GetDeviceCaps( m_pVk, Adapter, (uint32_t)DeviceType, &c );
+		if ( hr == S_OK && pCaps ) VkCapsToTogl( c, pCaps );
+		return hr;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	// Generally called from "CShaderDeviceMgrDx8::ComputeCapsFromD3D" in ShaderDeviceDX8.cpp
 
@@ -1207,6 +1504,25 @@ HRESULT IDirect3D9::GetDeviceCaps(UINT Adapter, D3DDEVTYPE DeviceType, D3DCAPS9*
 
 HRESULT IDirect3D9::GetAdapterIdentifier( UINT Adapter, DWORD Flags, D3DADAPTER_IDENTIFIER9* pIdentifier )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkAdapterIdent id = {};
+		HRESULT hr = DxvkBridge_GetAdapterIdentifier( m_pVk, Adapter, Flags, &id );
+		if ( hr == S_OK && pIdentifier )
+		{
+			memset( pIdentifier, 0, sizeof( *pIdentifier ) );
+			memcpy( pIdentifier->Driver, id.driver, sizeof( pIdentifier->Driver ) );
+			memcpy( pIdentifier->Description, id.description, sizeof( pIdentifier->Description ) );
+			memcpy( pIdentifier->DeviceName, id.deviceName, sizeof( pIdentifier->DeviceName ) );
+			pIdentifier->VendorId = id.vendorId;
+			pIdentifier->DeviceId = id.deviceId;
+			pIdentifier->SubSysId = id.subSysId;
+			pIdentifier->Revision = id.revision;
+		}
+		return hr;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	// Generally called from "CShaderDeviceMgrDx8::ComputeCapsFromD3D" in ShaderDeviceDX8.cpp
 
@@ -1273,6 +1589,9 @@ HRESULT IDirect3D9::GetAdapterIdentifier( UINT Adapter, DWORD Flags, D3DADAPTER_
 
 HRESULT IDirect3D9::CheckDeviceFormat(UINT Adapter,D3DDEVTYPE DeviceType,D3DFORMAT AdapterFormat,DWORD Usage,D3DRESOURCETYPE RType,D3DFORMAT CheckFormat)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_CheckDeviceFormat( m_pVk, Adapter, (uint32_t)DeviceType, (uint32_t)AdapterFormat, Usage, (uint32_t)RType, (uint32_t)CheckFormat );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	if (0)	// hush for now, less spew
 	{
@@ -1486,6 +1805,9 @@ HRESULT IDirect3D9::CheckDeviceFormat(UINT Adapter,D3DDEVTYPE DeviceType,D3DFORM
 
 UINT IDirect3D9::GetAdapterModeCount(UINT Adapter,D3DFORMAT Format)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_GetAdapterModeCount( m_pVk, Adapter, (uint32_t)Format );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF(( "-X- IDirect3D9::GetAdapterModeCount: Adapter=%d || Format=%8x:%s", Adapter, Format, GLMDecode(eD3D_FORMAT, Format) ));
 
@@ -1510,6 +1832,15 @@ UINT IDirect3D9::GetAdapterModeCount(UINT Adapter,D3DFORMAT Format)
 
 HRESULT IDirect3D9::EnumAdapterModes(UINT Adapter,D3DFORMAT Format,UINT Mode,D3DDISPLAYMODE* pMode)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkDisplayMode dm = {};
+		HRESULT hr = DxvkBridge_EnumAdapterModes( m_pVk, Adapter, (uint32_t)Format, Mode, &dm );
+		if ( hr == S_OK && pMode ) { pMode->Width = dm.width; pMode->Height = dm.height; pMode->RefreshRate = dm.refreshRate; pMode->Format = (D3DFORMAT)dm.format; }
+		return hr;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF(( "-X- IDirect3D9::EnumAdapterModes:    Adapter=%d || Format=%8x:%s || Mode=%d", Adapter, Format, GLMDecode(eD3D_FORMAT, Format), Mode ));
 
@@ -1544,6 +1875,9 @@ HRESULT IDirect3D9::EnumAdapterModes(UINT Adapter,D3DFORMAT Format,UINT Mode,D3D
 
 HRESULT IDirect3D9::CheckDeviceType(UINT Adapter,D3DDEVTYPE DevType,D3DFORMAT AdapterFormat,D3DFORMAT BackBufferFormat,BOOL bWindowed)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_CheckDeviceType( m_pVk, Adapter, (uint32_t)DevType, (uint32_t)AdapterFormat, (uint32_t)BackBufferFormat, bWindowed ? 1 : 0 );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	//FIXME: we just say "OK" on any query
 
@@ -1559,6 +1893,15 @@ HRESULT IDirect3D9::CheckDeviceType(UINT Adapter,D3DDEVTYPE DevType,D3DFORMAT Ad
 
 HRESULT IDirect3D9::GetAdapterDisplayMode(UINT Adapter,D3DDISPLAYMODE* pMode)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkDisplayMode dm = {};
+		HRESULT hr = DxvkBridge_GetAdapterDisplayMode( m_pVk, Adapter, &dm );
+		if ( hr == S_OK && pMode ) { pMode->Width = dm.width; pMode->Height = dm.height; pMode->RefreshRate = dm.refreshRate; pMode->Format = (D3DFORMAT)dm.format; }
+		return hr;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	// asking what the current mode is
 	GLMPRINTF(("-X- IDirect3D9::GetAdapterDisplayMode: Adapter=%d", Adapter ));
@@ -1593,6 +1936,9 @@ HRESULT IDirect3D9::GetAdapterDisplayMode(UINT Adapter,D3DDISPLAYMODE* pMode)
 
 HRESULT IDirect3D9::CheckDepthStencilMatch(UINT Adapter,D3DDEVTYPE DeviceType,D3DFORMAT AdapterFormat,D3DFORMAT RenderTargetFormat,D3DFORMAT DepthStencilFormat)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_CheckDepthStencilMatch( m_pVk, Adapter, (uint32_t)DeviceType, (uint32_t)AdapterFormat, (uint32_t)RenderTargetFormat, (uint32_t)DepthStencilFormat );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF(("-X- IDirect3D9::CheckDepthStencilMatch:    Adapter=%d || DevType=%d:%s || AdapterFormat=%d:%s || RenderTargetFormat=%d:%s || DepthStencilFormat=%d:%s",
 		Adapter,
@@ -1626,6 +1972,15 @@ HRESULT IDirect3D9::CheckDepthStencilMatch(UINT Adapter,D3DDEVTYPE DeviceType,D3
 
 HRESULT IDirect3D9::CheckDeviceMultiSampleType( UINT Adapter,D3DDEVTYPE DeviceType,D3DFORMAT SurfaceFormat,BOOL Windowed,D3DMULTISAMPLE_TYPE MultiSampleType,DWORD* pQualityLevels )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		uint32_t q = 0;
+		HRESULT hr = DxvkBridge_CheckDeviceMultiSampleType( m_pVk, Adapter, (uint32_t)DeviceType, (uint32_t)SurfaceFormat, Windowed ? 1 : 0, (uint32_t)MultiSampleType, pQualityLevels ? &q : NULL );
+		if ( pQualityLevels ) *pQualityLevels = q;
+		return hr;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GLMDisplayDB *db = GetDisplayDB();
 
@@ -1698,6 +2053,53 @@ HRESULT IDirect3D9::CheckDeviceMultiSampleType( UINT Adapter,D3DDEVTYPE DeviceTy
 
 HRESULT IDirect3D9::CreateDevice(UINT Adapter,D3DDEVTYPE DeviceType,VD3DHWND hFocusWindow,DWORD BehaviorFlags,D3DPRESENT_PARAMETERS* pPresentationParameters,IDirect3DDevice9** ppReturnedDeviceInterface)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		*ppReturnedDeviceInterface = NULL;
+		DxvkPresentParams vkPP = {};
+		ToglToVkPP( *pPresentationParameters, vkPP );
+		if ( !vkPP.hDeviceWindow && g_pLauncherMgr )
+			vkPP.hDeviceWindow = g_pLauncherMgr->GetWindowRef();
+		void *vkFocus = hFocusWindow ? (void *)hFocusWindow : vkPP.hDeviceWindow;
+		void *vkDev = NULL;
+		HRESULT hr = DxvkBridge_CreateDevice( m_pVk, Adapter, (uint32_t)DeviceType, vkFocus, BehaviorFlags, &vkPP, &vkDev );
+		if ( hr != S_OK || !vkDev )
+		{
+			Warning( "[DXVK] CreateDevice failed: 0x%08x\n", hr );
+			return hr;
+		}
+		IDirect3DDevice9 *dev = new IDirect3DDevice9;
+		dev->m_pVk = vkDev;
+		dev->m_nValidMarker = D3D_DEVICE_VALID_MARKER;
+		dev->m_params.m_adapter = Adapter;
+		dev->m_params.m_deviceType = DeviceType;
+		dev->m_params.m_focusWindow = (VD3DHWND)vkFocus;
+		dev->m_params.m_behaviorFlags = BehaviorFlags;
+		dev->m_params.m_presentationParameters = *pPresentationParameters;
+		dev->m_params.m_presentationParameters.BackBufferWidth = vkPP.backBufferWidth;
+		dev->m_params.m_presentationParameters.BackBufferHeight = vkPP.backBufferHeight;
+		void *vkRT = NULL, *vkDS = NULL;
+		if ( DxvkBridge_GetRenderTarget( vkDev, 0, &vkRT ) == S_OK && vkRT )
+			dev->m_pDefaultColorSurface = WrapVkSurface( dev, vkRT );
+		if ( DxvkBridge_GetDepthStencilSurface( vkDev, &vkDS ) == S_OK && vkDS )
+			dev->m_pDefaultDepthStencilSurface = WrapVkSurface( dev, vkDS );
+		dev->m_pRenderTargets[0] = dev->m_pDefaultColorSurface;
+		if ( dev->m_pRenderTargets[0] ) dev->m_pRenderTargets[0]->AddRef();
+		dev->m_pDepthStencil = dev->m_pDefaultDepthStencilSurface;
+		if ( dev->m_pDepthStencil ) dev->m_pDepthStencil->AddRef();
+		g_pD3D_Device = dev;
+		g_bNullD3DDevice = false;
+		if ( g_pLauncherMgr )
+		{
+			uint rw = vkPP.backBufferWidth, rh = vkPP.backBufferHeight;
+			g_pLauncherMgr->RenderedSize( rw, rh, true );
+		}
+		*ppReturnedDeviceInterface = dev;
+		Msg( "[DXVK] Created D3D9 device (%ux%u, MSAA=%u)\n", vkPP.backBufferWidth, vkPP.backBufferHeight, vkPP.multiSampleType );
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 
 #if GLMDEBUG
@@ -1783,6 +2185,9 @@ HRESULT IDirect3D9::CreateDevice(UINT Adapter,D3DDEVTYPE DeviceType,VD3DHWND hFo
 
 HRESULT IDirect3DQuery9::Issue(DWORD dwIssueFlags)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_QueryIssue( m_pVk, dwIssueFlags );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	Assert( m_device->m_nValidMarker == D3D_DEVICE_VALID_MARKER );
 	// Flags field for Issue
@@ -1842,6 +2247,9 @@ HRESULT IDirect3DQuery9::Issue(DWORD dwIssueFlags)
 
 HRESULT IDirect3DQuery9::GetData(void* pData,DWORD dwSize,DWORD dwGetDataFlags)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_QueryGetData( m_pVk, pData, dwSize, dwGetDataFlags );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	Assert( m_device->m_nValidMarker == D3D_DEVICE_VALID_MARKER );
 	HRESULT	result = S_FALSE ;
@@ -1987,6 +2395,20 @@ HRESULT IDirect3DQuery9::GetData(void* pData,DWORD dwSize,DWORD dwGetDataFlags)
 
 HRESULT IDirect3DDevice9::CreateVertexBuffer(UINT Length,DWORD Usage,DWORD FVF,D3DPOOL Pool,IDirect3DVertexBuffer9** ppVertexBuffer,VD3DHANDLE* pSharedHandle)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		void *vkVB = NULL;
+		HRESULT hr = DxvkBridge_CreateVertexBuffer( m_pVk, Length, Usage, FVF, (uint32_t)Pool, &vkVB );
+		if ( hr != S_OK || !vkVB ) { *ppVertexBuffer = NULL; return hr; }
+		IDirect3DVertexBuffer9 *vb = new IDirect3DVertexBuffer9;
+		vb->m_device = this; vb->m_restype = D3DRTYPE_VERTEXBUFFER; vb->m_ctx = NULL; vb->m_vtxBuffer = NULL; vb->m_pVk = vkVB;
+		vb->m_vtxDesc.Format = D3DFMT_VERTEXDATA; vb->m_vtxDesc.Type = D3DRTYPE_VERTEXBUFFER;
+		vb->m_vtxDesc.Usage = Usage; vb->m_vtxDesc.Pool = Pool; vb->m_vtxDesc.Size = Length; vb->m_vtxDesc.FVF = FVF;
+		*ppVertexBuffer = vb;
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GLMPRINTF(( ">-A- IDirect3DDevice9::CreateVertexBuffer" ));
 	Assert( m_ctx->m_nCurOwnerThreadId == ThreadGetCurrentId() );
@@ -2023,6 +2445,14 @@ HRESULT IDirect3DDevice9::CreateVertexBuffer(UINT Length,DWORD Usage,DWORD FVF,D
 
 IDirect3DVertexBuffer9::~IDirect3DVertexBuffer9()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkBridge_Release( m_pVk );
+		m_pVk = NULL;
+		return;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(( ">-A- ~IDirect3DVertexBuffer9" ));
@@ -2046,6 +2476,9 @@ IDirect3DVertexBuffer9::~IDirect3DVertexBuffer9()
 
 HRESULT IDirect3DVertexBuffer9::Lock(UINT OffsetToLock,UINT SizeToLock,void** ppbData,DWORD Flags)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_VBLock( m_pVk, OffsetToLock, SizeToLock, ppbData, Flags );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	tmZoneFiltered( TELEMETRY_LEVEL2, 25, TMZF_NONE, "VB Lock" );
@@ -2069,6 +2502,9 @@ HRESULT IDirect3DVertexBuffer9::Lock(UINT OffsetToLock,UINT SizeToLock,void** pp
 
 HRESULT IDirect3DVertexBuffer9::Unlock()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_VBUnlock( m_pVk );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	
@@ -2080,6 +2516,9 @@ HRESULT IDirect3DVertexBuffer9::Unlock()
 
 void IDirect3DVertexBuffer9::UnlockActualSize( uint nActualSize, const void *pActualData )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) { DxvkBridge_VBUnlock( m_pVk ); return; }
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	tmZoneFiltered( TELEMETRY_LEVEL2, 25, TMZF_NONE, "VB UnlockActualSize" );
@@ -2098,6 +2537,20 @@ void IDirect3DVertexBuffer9::UnlockActualSize( uint nActualSize, const void *pAc
 
 HRESULT IDirect3DDevice9::CreateIndexBuffer(UINT Length,DWORD Usage,D3DFORMAT Format,D3DPOOL Pool,IDirect3DIndexBuffer9** ppIndexBuffer,VD3DHANDLE* pSharedHandle)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		void *vkIB = NULL;
+		HRESULT hr = DxvkBridge_CreateIndexBuffer( m_pVk, Length, Usage, (uint32_t)Format, (uint32_t)Pool, &vkIB );
+		if ( hr != S_OK || !vkIB ) { *ppIndexBuffer = NULL; return hr; }
+		IDirect3DIndexBuffer9 *ib = new IDirect3DIndexBuffer9;
+		ib->m_device = this; ib->m_restype = D3DRTYPE_INDEXBUFFER; ib->m_ctx = NULL; ib->m_idxBuffer = NULL; ib->m_pVk = vkIB;
+		ib->m_idxDesc.Format = Format; ib->m_idxDesc.Type = D3DRTYPE_INDEXBUFFER;
+		ib->m_idxDesc.Usage = Usage; ib->m_idxDesc.Pool = Pool; ib->m_idxDesc.Size = Length;
+		*ppIndexBuffer = ib;
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	GLMPRINTF(( ">-A- IDirect3DDevice9::CreateIndexBuffer" ));
@@ -2139,6 +2592,14 @@ HRESULT IDirect3DDevice9::CreateIndexBuffer(UINT Length,DWORD Usage,D3DFORMAT Fo
 
 IDirect3DIndexBuffer9::~IDirect3DIndexBuffer9()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkBridge_Release( m_pVk );
+		m_pVk = NULL;
+		return;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(( ">-A- ~IDirect3DIndexBuffer9" ));
@@ -2165,6 +2626,9 @@ IDirect3DIndexBuffer9::~IDirect3DIndexBuffer9()
 
 HRESULT IDirect3DIndexBuffer9::Lock(UINT OffsetToLock,UINT SizeToLock,void** ppbData,DWORD Flags)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_IBLock( m_pVk, OffsetToLock, SizeToLock, ppbData, Flags );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	// FIXME would be good to have "can't lock twice" logic
@@ -2184,6 +2648,9 @@ HRESULT IDirect3DIndexBuffer9::Lock(UINT OffsetToLock,UINT SizeToLock,void** ppb
 
 HRESULT IDirect3DIndexBuffer9::Unlock()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_IBUnlock( m_pVk );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 
@@ -2196,6 +2663,9 @@ HRESULT IDirect3DIndexBuffer9::Unlock()
 
 void IDirect3DIndexBuffer9::UnlockActualSize( uint nActualSize, const void *pActualData )
 { 
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) { DxvkBridge_IBUnlock( m_pVk ); return; } 
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	tmZoneFiltered( TELEMETRY_LEVEL2, 25, TMZF_NONE, "IB UnlockActualSize" );
@@ -2493,6 +2963,16 @@ IDirect3DDevice9::IDirect3DDevice9() :
 }
 IDirect3DDevice9::~IDirect3DDevice9()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		if ( m_pDefaultColorSurface ) { m_pDefaultColorSurface->Release(); m_pDefaultColorSurface = NULL; }
+		if ( m_pDefaultDepthStencilSurface ) { m_pDefaultDepthStencilSurface->Release(); m_pDefaultDepthStencilSurface = NULL; }
+		DxvkBridge_Release( m_pVk );
+		m_pVk = NULL;
+		return;
+	}
+#endif
 	Assert( m_nValidMarker == D3D_DEVICE_VALID_MARKER );
 #if GL_BATCH_PERF_ANALYSIS && GL_BATCH_PERF_ANALYSIS_WRITE_PNGS
 	delete m_pBatch_vis_bitmap;
@@ -2545,6 +3025,44 @@ IDirect3DDevice9::~IDirect3DDevice9()
 
 HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		for ( int i = 0; i < 4; ++i )
+		{
+			if ( m_pRenderTargets[i] ) { m_pRenderTargets[i]->Release(); m_pRenderTargets[i] = NULL; }
+		}
+		if ( m_pDepthStencil ) { m_pDepthStencil->Release(); m_pDepthStencil = NULL; }
+		if ( m_pDefaultColorSurface ) { m_pDefaultColorSurface->Release(); m_pDefaultColorSurface = NULL; }
+		if ( m_pDefaultDepthStencilSurface ) { m_pDefaultDepthStencilSurface->Release(); m_pDefaultDepthStencilSurface = NULL; }
+		DxvkPresentParams vkPP = {};
+		ToglToVkPP( *pPresentationParameters, vkPP );
+		if ( !vkPP.hDeviceWindow && g_pLauncherMgr )
+			vkPP.hDeviceWindow = g_pLauncherMgr->GetWindowRef();
+		HRESULT hr = DxvkBridge_Reset( m_pVk, &vkPP );
+		if ( hr == S_OK )
+		{
+			m_params.m_presentationParameters = *pPresentationParameters;
+			m_params.m_presentationParameters.BackBufferWidth = vkPP.backBufferWidth;
+			m_params.m_presentationParameters.BackBufferHeight = vkPP.backBufferHeight;
+			void *vkRT = NULL, *vkDS = NULL;
+			if ( DxvkBridge_GetRenderTarget( m_pVk, 0, &vkRT ) == S_OK && vkRT )
+				m_pDefaultColorSurface = WrapVkSurface( this, vkRT );
+			if ( DxvkBridge_GetDepthStencilSurface( m_pVk, &vkDS ) == S_OK && vkDS )
+				m_pDefaultDepthStencilSurface = WrapVkSurface( this, vkDS );
+			m_pRenderTargets[0] = m_pDefaultColorSurface;
+			if ( m_pRenderTargets[0] ) m_pRenderTargets[0]->AddRef();
+			m_pDepthStencil = m_pDefaultDepthStencilSurface;
+			if ( m_pDepthStencil ) m_pDepthStencil->AddRef();
+			if ( g_pLauncherMgr )
+			{
+				uint rw = vkPP.backBufferWidth, rh = vkPP.backBufferHeight;
+				g_pLauncherMgr->RenderedSize( rw, rh, true );
+			}
+		}
+		return hr;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	Assert( m_nValidMarker == D3D_DEVICE_VALID_MARKER );
@@ -2706,6 +3224,13 @@ HRESULT IDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
 
 HRESULT IDirect3DDevice9::SetViewport(CONST D3DVIEWPORT9* pViewport)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkViewport vp = { pViewport->X, pViewport->Y, pViewport->Width, pViewport->Height, pViewport->MinZ, pViewport->MaxZ };
+		return DxvkBridge_SetViewport( m_pVk, &vp );
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	GLMPRINTF(("-X- IDirect3DDevice9::SetViewport : minZ %f, maxZ %f",pViewport->MinZ, pViewport->MaxZ ));
@@ -2729,6 +3254,15 @@ HRESULT IDirect3DDevice9::SetViewport(CONST D3DVIEWPORT9* pViewport)
 
 HRESULT IDirect3DDevice9::GetViewport( D3DVIEWPORT9* pViewport )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkViewport vp = {};
+		HRESULT hr = DxvkBridge_GetViewport( m_pVk, &vp );
+		if ( hr == S_OK && pViewport ) { pViewport->X = vp.x; pViewport->Y = vp.y; pViewport->Width = vp.width; pViewport->Height = vp.height; pViewport->MinZ = vp.minZ; pViewport->MaxZ = vp.maxZ; }
+		return hr;
+	}
+#endif
 	// TODO - GetViewport() only used in scaleformuirenderimpl.cpp where only width and height required - unfinished otherwise.
 
 	GL_BATCH_PERF_CALL_TIMER;
@@ -2749,6 +3283,9 @@ HRESULT IDirect3DDevice9::GetViewport( D3DVIEWPORT9* pViewport )
 
 HRESULT IDirect3DDevice9::BeginScene()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_BeginScene( m_pVk );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	m_ctx->BeginFrame();
@@ -2758,6 +3295,9 @@ HRESULT IDirect3DDevice9::BeginScene()
 
 HRESULT IDirect3DDevice9::EndScene()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_EndScene( m_pVk );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	m_ctx->EndFrame();
@@ -2898,6 +3438,13 @@ ConVar dxa_nullrefresh_capslock( "dxa_nullrefresh_capslock", "0" );
 
 HRESULT IDirect3DDevice9::Present(CONST RECT* pSourceRect,CONST RECT* pDestRect,VD3DHWND hDestWindowOverride,CONST RGNDATA* pDirtyRegion)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkRect sr, dr;
+		return DxvkBridge_Present( m_pVk, ToglToVkRect( pSourceRect, sr ), ToglToVkRect( pDestRect, dr ), (void *)hDestWindowOverride );
+	}
+#endif
 	GL_BATCH_PERF( g_nTotalD3DCalls++; )
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 			
@@ -3061,6 +3608,14 @@ HRESULT IDirect3DDevice9::Present(CONST RECT* pSourceRect,CONST RECT* pDestRect,
 
 HRESULT IDirect3DDevice9::GetTexture(DWORD Stage,IDirect3DBaseTexture9** ppTexture)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		*ppTexture = m_textures[Stage];
+		if ( *ppTexture ) (*ppTexture)->AddRef();
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	// if implemented, should it increase the ref count ??
@@ -3077,6 +3632,16 @@ HRESULT IDirect3DDevice9::GetTexture(DWORD Stage,IDirect3DBaseTexture9** ppTextu
 
 HRESULT IDirect3DDevice9::CreateRenderTarget(UINT Width,UINT Height,D3DFORMAT Format,D3DMULTISAMPLE_TYPE MultiSample,DWORD MultisampleQuality,BOOL Lockable,IDirect3DSurface9** ppSurface,VD3DHANDLE* pSharedHandle, char *pDebugLabel)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		void *vkSurf = NULL;
+		HRESULT hr = DxvkBridge_CreateRenderTarget( m_pVk, Width, Height, (uint32_t)Format, (uint32_t)MultiSample, MultisampleQuality, Lockable ? 1 : 0, &vkSurf );
+		if ( hr != S_OK || !vkSurf ) { *ppSurface = NULL; return hr; }
+		*ppSurface = WrapVkSurface( this, vkSurf );
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	HRESULT result = S_OK;
@@ -3273,6 +3838,17 @@ void IDirect3DDevice9::ScrubFBOMap( CGLMTex *pTex )
 }
 HRESULT IDirect3DDevice9::SetRenderTarget(DWORD RenderTargetIndex,IDirect3DSurface9* pRenderTarget)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		if ( RenderTargetIndex >= 4 )
+			return D3DERR_INVALIDCALL;
+		if ( pRenderTarget ) pRenderTarget->AddRef();
+		if ( m_pRenderTargets[RenderTargetIndex] ) m_pRenderTargets[RenderTargetIndex]->Release();
+		m_pRenderTargets[RenderTargetIndex] = pRenderTarget;
+		return DxvkBridge_SetRenderTarget( m_pVk, RenderTargetIndex, pRenderTarget ? pRenderTarget->m_pVk : NULL );
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	tmZone( TELEMETRY_LEVEL2, TMZF_NONE, "%s", __FUNCTION__ );
@@ -3366,6 +3942,26 @@ HRESULT IDirect3DDevice9::SetRenderTarget(DWORD RenderTargetIndex,IDirect3DSurfa
 
 HRESULT IDirect3DDevice9::GetRenderTarget(DWORD RenderTargetIndex,IDirect3DSurface9** ppRenderTarget)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		if ( !ppRenderTarget )
+			return D3DERR_INVALIDCALL;
+		*ppRenderTarget = NULL;
+		if ( RenderTargetIndex >= 4 )
+			return D3DERR_INVALIDCALL;
+		if ( m_pRenderTargets[RenderTargetIndex] )
+		{
+			*ppRenderTarget = m_pRenderTargets[RenderTargetIndex];
+			(*ppRenderTarget)->AddRef();
+			return S_OK;
+		}
+		void *vkSurf = NULL;
+		HRESULT hr = DxvkBridge_GetRenderTarget( m_pVk, RenderTargetIndex, &vkSurf );
+		*ppRenderTarget = ( hr == S_OK && vkSurf ) ? WrapVkSurface( this, vkSurf ) : NULL;
+		return hr;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	if ( !m_pRenderTargets[ RenderTargetIndex ] )
@@ -3384,6 +3980,16 @@ HRESULT IDirect3DDevice9::GetRenderTarget(DWORD RenderTargetIndex,IDirect3DSurfa
 
 HRESULT IDirect3DDevice9::CreateOffscreenPlainSurface( UINT Width,UINT Height,D3DFORMAT Format,D3DPOOL Pool,IDirect3DSurface9** ppSurface,VD3DHANDLE* pSharedHandle )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		void *vkSurf = NULL;
+		HRESULT hr = DxvkBridge_CreateOffscreenPlainSurface( m_pVk, Width, Height, (uint32_t)Format, (uint32_t)Pool, &vkSurf );
+		if ( hr != S_OK || !vkSurf ) { *ppSurface = NULL; return hr; }
+		*ppSurface = WrapVkSurface( this, vkSurf );
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	// set surf->m_restype to D3DRTYPE_SURFACE...
@@ -3432,6 +4038,16 @@ HRESULT IDirect3DDevice9::CreateOffscreenPlainSurface( UINT Width,UINT Height,D3
 
 HRESULT IDirect3DDevice9::CreateDepthStencilSurface(UINT Width,UINT Height,D3DFORMAT Format,D3DMULTISAMPLE_TYPE MultiSample,DWORD MultisampleQuality,BOOL Discard,IDirect3DSurface9** ppSurface,VD3DHANDLE* pSharedHandle)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		void *vkSurf = NULL;
+		HRESULT hr = DxvkBridge_CreateDepthStencilSurface( m_pVk, Width, Height, (uint32_t)Format, (uint32_t)MultiSample, MultisampleQuality, Discard ? 1 : 0, &vkSurf );
+		if ( hr != S_OK || !vkSurf ) { *ppSurface = NULL; return hr; }
+		*ppSurface = WrapVkSurface( this, vkSurf );
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	Assert( ( Format == D3DFMT_D16 ) || ( Format == D3DFMT_D24X8 ) || ( Format == D3DFMT_D24S8 ) );
@@ -3490,6 +4106,15 @@ HRESULT IDirect3DDevice9::CreateDepthStencilSurface(UINT Width,UINT Height,D3DFO
 
 HRESULT IDirect3DDevice9::SetDepthStencilSurface( IDirect3DSurface9* pNewZStencil )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		if ( pNewZStencil ) pNewZStencil->AddRef();
+		if ( m_pDepthStencil ) m_pDepthStencil->Release();
+		m_pDepthStencil = pNewZStencil;
+		return DxvkBridge_SetDepthStencilSurface( m_pVk, pNewZStencil ? pNewZStencil->m_pVk : NULL );
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	HRESULT	result = S_OK;
@@ -3526,6 +4151,21 @@ HRESULT IDirect3DDevice9::SetDepthStencilSurface( IDirect3DSurface9* pNewZStenci
 
 HRESULT IDirect3DDevice9::GetDepthStencilSurface(IDirect3DSurface9** ppZStencilSurface)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		if ( m_pDepthStencil )
+		{
+			*ppZStencilSurface = m_pDepthStencil;
+			(*ppZStencilSurface)->AddRef();
+			return S_OK;
+		}
+		void *vkSurf = NULL;
+		HRESULT hr = DxvkBridge_GetDepthStencilSurface( m_pVk, &vkSurf );
+		*ppZStencilSurface = ( hr == S_OK && vkSurf ) ? WrapVkSurface( this, vkSurf ) : NULL;
+		return hr;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	if ( !ppZStencilSurface )
@@ -3548,6 +4188,9 @@ HRESULT IDirect3DDevice9::GetDepthStencilSurface(IDirect3DSurface9** ppZStencilS
 
 HRESULT IDirect3DDevice9::GetRenderTargetData(IDirect3DSurface9* pRenderTarget,IDirect3DSurface9* pDestSurface)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_GetRenderTargetData( m_pVk, pRenderTarget ? pRenderTarget->m_pVk : NULL, pDestSurface ? pDestSurface->m_pVk : NULL );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	// is it just a blit ?
@@ -3559,6 +4202,9 @@ HRESULT IDirect3DDevice9::GetRenderTargetData(IDirect3DSurface9* pRenderTarget,I
 
 HRESULT IDirect3DDevice9::GetFrontBufferData(UINT iSwapChain,IDirect3DSurface9* pDestSurface)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_GetFrontBufferData( m_pVk, iSwapChain, pDestSurface ? pDestSurface->m_pVk : NULL );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	DXABSTRACT_BREAK_ON_ERROR();
@@ -3567,6 +4213,15 @@ HRESULT IDirect3DDevice9::GetFrontBufferData(UINT iSwapChain,IDirect3DSurface9* 
 
 HRESULT IDirect3DDevice9::StretchRect(IDirect3DSurface9* pSourceSurface,CONST RECT* pSourceRect,IDirect3DSurface9* pDestSurface,CONST RECT* pDestRect,D3DTEXTUREFILTERTYPE Filter)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkRect sr, dr;
+		return DxvkBridge_StretchRect( m_pVk,
+			pSourceSurface ? pSourceSurface->m_pVk : NULL, ToglToVkRect( pSourceRect, sr ),
+			pDestSurface ? pDestSurface->m_pVk : NULL, ToglToVkRect( pDestRect, dr ), (uint32_t)Filter );
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	// find relevant slices in GLM tex
@@ -3817,6 +4472,18 @@ static int ShadowDepthSamplerMaskFromName( const char *pName )
 
 HRESULT IDirect3DDevice9::CreatePixelShader(CONST DWORD* pFunction,IDirect3DPixelShader9** ppShader, const char *pShaderName, char *pDebugLabel, const uint32 *pCentroidMask )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		void *vkPS = NULL;
+		HRESULT hr = DxvkBridge_CreatePixelShader( m_pVk, (const uint32_t *)pFunction, &vkPS );
+		if ( hr != S_OK || !vkPS ) { *ppShader = NULL; return hr; }
+		IDirect3DPixelShader9 *ps = new IDirect3DPixelShader9;
+		ps->m_device = this; ps->m_pixProgram = NULL; ps->m_pVk = vkPS;
+		*ppShader = ps;
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	HRESULT	result = D3DERR_INVALIDCALL;
@@ -4035,6 +4702,14 @@ HRESULT IDirect3DDevice9::CreatePixelShader(CONST DWORD* pFunction,IDirect3DPixe
 
 IDirect3DPixelShader9::~IDirect3DPixelShader9()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkBridge_Release( m_pVk );
+		m_pVk = NULL;
+		return;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(( ">-A- ~IDirect3DPixelShader9" ));
@@ -4057,6 +4732,9 @@ IDirect3DPixelShader9::~IDirect3DPixelShader9()
 
 HRESULT IDirect3DDevice9::SetPixelShaderNonInline(IDirect3DPixelShader9* pShader)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) { m_pixelShader = pShader; return DxvkBridge_SetPixelShader( m_pVk, pShader ? pShader->m_pVk : NULL ); }
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	
@@ -4068,6 +4746,9 @@ HRESULT IDirect3DDevice9::SetPixelShaderNonInline(IDirect3DPixelShader9* pShader
 
 HRESULT IDirect3DDevice9::SetPixelShaderConstantFNonInline(UINT StartRegister,CONST float* pConstantData,UINT Vector4fCount)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetPixelShaderConstantF( m_pVk, StartRegister, pConstantData, Vector4fCount );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	TOGL_NULL_DEVICE_CHECK;
@@ -4086,6 +4767,9 @@ HRESULT IDirect3DDevice9::SetPixelShaderConstantFNonInline(UINT StartRegister,CO
 
 HRESULT IDirect3DDevice9::SetPixelShaderConstantB(UINT StartRegister,CONST BOOL* pConstantData,UINT  BoolCount)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetPixelShaderConstantB( m_pVk, StartRegister, (const int32_t *)pConstantData, BoolCount );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	TOGL_NULL_DEVICE_CHECK;
@@ -4095,6 +4779,9 @@ HRESULT IDirect3DDevice9::SetPixelShaderConstantB(UINT StartRegister,CONST BOOL*
 
 HRESULT IDirect3DDevice9::SetPixelShaderConstantI(UINT StartRegister,CONST int* pConstantData,UINT Vector4iCount)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetPixelShaderConstantI( m_pVk, StartRegister, (const int32_t *)pConstantData, Vector4iCount );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	TOGL_NULL_DEVICE_CHECK;
@@ -4112,6 +4799,18 @@ HRESULT IDirect3DDevice9::SetPixelShaderConstantI(UINT StartRegister,CONST int* 
 
 HRESULT IDirect3DDevice9::CreateVertexShader(CONST DWORD* pFunction, IDirect3DVertexShader9** ppShader, const char *pShaderName, char *pDebugLabel)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		void *vkVS = NULL;
+		HRESULT hr = DxvkBridge_CreateVertexShader( m_pVk, (const uint32_t *)pFunction, &vkVS );
+		if ( hr != S_OK || !vkVS ) { *ppShader = NULL; return hr; }
+		IDirect3DVertexShader9 *vs = new IDirect3DVertexShader9;
+		vs->m_device = this; vs->m_vtxProgram = NULL; vs->m_pVk = vkVS;
+		*ppShader = vs;
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	HRESULT	result = D3DERR_INVALIDCALL;
@@ -4281,6 +4980,14 @@ HRESULT IDirect3DDevice9::CreateVertexShader(CONST DWORD* pFunction, IDirect3DVe
 
 IDirect3DVertexShader9::~IDirect3DVertexShader9()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkBridge_Release( m_pVk );
+		m_pVk = NULL;
+		return;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(( ">-A- ~IDirect3DVertexShader9" ));
@@ -4306,6 +5013,9 @@ IDirect3DVertexShader9::~IDirect3DVertexShader9()
 
 HRESULT IDirect3DDevice9::SetVertexShaderNonInline(IDirect3DVertexShader9* pShader)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) { m_vertexShader = pShader; return DxvkBridge_SetVertexShader( m_pVk, pShader ? pShader->m_pVk : NULL ); }
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	m_ctx->SetVertexProgram( pShader ? pShader->m_vtxProgram : NULL );
@@ -4315,6 +5025,9 @@ HRESULT IDirect3DDevice9::SetVertexShaderNonInline(IDirect3DVertexShader9* pShad
 
 HRESULT IDirect3DDevice9::SetVertexShaderConstantFNonInline(UINT StartRegister,CONST float* pConstantData,UINT Vector4fCount)	// groups of 4 floats!
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetVertexShaderConstantF( m_pVk, StartRegister, pConstantData, Vector4fCount );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	TOGL_NULL_DEVICE_CHECK;
@@ -4324,6 +5037,9 @@ HRESULT IDirect3DDevice9::SetVertexShaderConstantFNonInline(UINT StartRegister,C
 
 HRESULT IDirect3DDevice9::SetVertexShaderConstantBNonInline(UINT StartRegister,CONST BOOL* pConstantData,UINT  BoolCount)		// individual bool count!
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetVertexShaderConstantB( m_pVk, StartRegister, (const int32_t *)pConstantData, BoolCount );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	TOGL_NULL_DEVICE_CHECK;
@@ -4333,6 +5049,9 @@ HRESULT IDirect3DDevice9::SetVertexShaderConstantBNonInline(UINT StartRegister,C
 
 HRESULT IDirect3DDevice9::SetVertexShaderConstantINonInline(UINT StartRegister,CONST int* pConstantData,UINT Vector4iCount)		// groups of 4 ints!
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetVertexShaderConstantI( m_pVk, StartRegister, (const int32_t *)pConstantData, Vector4iCount );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	TOGL_NULL_DEVICE_CHECK;
@@ -4349,6 +5068,9 @@ HRESULT IDirect3DDevice9::SetVertexShaderConstantINonInline(UINT StartRegister,C
 // callers need to ifdef POSIX this, because this method does not exist on real DX9
 HRESULT IDirect3DDevice9::LinkShaderPair( IDirect3DVertexShader9* vs, IDirect3DPixelShader9* ps )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return S_OK;
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	// these are really GLSL "shaders" not "programs" but the old reference to "program" persists due to the assembler heritage
 	if (vs->m_vtxProgram && ps->m_pixProgram)
@@ -4362,6 +5084,17 @@ HRESULT IDirect3DDevice9::LinkShaderPair( IDirect3DVertexShader9* vs, IDirect3DP
 // 
 HRESULT IDirect3DDevice9::QueryShaderPair( int index, GLMShaderPairInfo *infoOut )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		if ( infoOut )
+		{
+			memset( infoOut, 0, sizeof( *infoOut ) );
+			infoOut->m_status = -1;
+		}
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	// these are really GLSL "shaders" not "programs" ...
 
@@ -4379,6 +5112,31 @@ HRESULT IDirect3DDevice9::QueryShaderPair( int index, GLMShaderPairInfo *infoOut
 
 HRESULT IDirect3DDevice9::CreateVertexDeclaration(CONST D3DVERTEXELEMENT9* pVertexElements,IDirect3DVertexDeclaration9** ppDecl)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkVertexElement elems[65];
+		int n = 0;
+		for ( ; n < 64; ++n )
+		{
+			elems[n].stream = pVertexElements[n].Stream;
+			elems[n].offset = pVertexElements[n].Offset;
+			elems[n].type = pVertexElements[n].Type;
+			elems[n].method = pVertexElements[n].Method;
+			elems[n].usage = pVertexElements[n].Usage;
+			elems[n].usageIndex = pVertexElements[n].UsageIndex;
+			if ( pVertexElements[n].Stream == 0xFF ) break;
+		}
+		if ( n == 64 ) { elems[64].stream = 0xFF; elems[64].offset = 0; elems[64].type = 17; elems[64].method = 0; elems[64].usage = 0; elems[64].usageIndex = 0; }
+		void *vkDecl = NULL;
+		HRESULT hr = DxvkBridge_CreateVertexDeclaration( m_pVk, elems, &vkDecl );
+		if ( hr != S_OK || !vkDecl ) { *ppDecl = NULL; return hr; }
+		IDirect3DVertexDeclaration9 *decl = new IDirect3DVertexDeclaration9;
+		decl->m_device = this; decl->m_elemCount = n; decl->m_pVk = vkDecl;
+		*ppDecl = decl;
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	*ppDecl = NULL;
@@ -4543,6 +5301,14 @@ HRESULT IDirect3DDevice9::CreateVertexDeclaration(CONST D3DVERTEXELEMENT9* pVert
 
 IDirect3DVertexDeclaration9::~IDirect3DVertexDeclaration9()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkBridge_Release( m_pVk );
+		m_pVk = NULL;
+		return;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF(("-A- ~IDirect3DVertexDeclaration9 signpost"));
@@ -4552,6 +5318,9 @@ IDirect3DVertexDeclaration9::~IDirect3DVertexDeclaration9()
 
 HRESULT IDirect3DDevice9::SetVertexDeclarationNonInline(IDirect3DVertexDeclaration9* pDecl)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) { m_pVertDecl = pDecl; return DxvkBridge_SetVertexDeclaration( m_pVk, pDecl ? pDecl->m_pVk : NULL ); }
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	m_pVertDecl = pDecl;
@@ -4560,6 +5329,9 @@ HRESULT IDirect3DDevice9::SetVertexDeclarationNonInline(IDirect3DVertexDeclarati
 
 HRESULT IDirect3DDevice9::SetFVF(DWORD FVF)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetFVF( m_pVk, FVF );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	DXABSTRACT_BREAK_ON_ERROR();
@@ -4585,6 +5357,9 @@ HRESULT IDirect3DDevice9::GetFVF(DWORD* pFVF)
 
 HRESULT IDirect3DDevice9::SetStreamSourceNonInline(UINT StreamNumber,IDirect3DVertexBuffer9* pStreamData,UINT OffsetInBytes,UINT Stride)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetStreamSource( m_pVk, StreamNumber, pStreamData ? pStreamData->m_pVk : NULL, OffsetInBytes, Stride );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	Assert( StreamNumber < D3D_MAX_STREAMS );
@@ -4626,6 +5401,9 @@ HRESULT IDirect3DDevice9::SetStreamSourceNonInline(UINT StreamNumber,IDirect3DVe
 
 HRESULT IDirect3DDevice9::SetIndicesNonInline(IDirect3DIndexBuffer9* pIndexData)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetIndices( m_pVk, pIndexData ? pIndexData->m_pVk : NULL );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	// just latch it.
@@ -4792,6 +5570,18 @@ void IDirect3DDevice9::ReleasedQuery( IDirect3DQuery9 *query )
 
 HRESULT IDirect3DDevice9::CreateQuery(D3DQUERYTYPE Type,IDirect3DQuery9** ppQuery)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		void *vkQ = NULL;
+		HRESULT hr = DxvkBridge_CreateQuery( m_pVk, (uint32_t)Type, &vkQ );
+		if ( hr != S_OK || !vkQ ) { *ppQuery = NULL; return hr; }
+		IDirect3DQuery9 *q = new IDirect3DQuery9;
+		q->m_device = this; q->m_type = Type; q->m_ctx = NULL; q->m_query = NULL; q->m_pVk = vkQ;
+		*ppQuery = q;
+		return S_OK;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	if (m_ctx->Caps().m_hasOcclusionQuery)
@@ -4852,6 +5642,14 @@ HRESULT IDirect3DDevice9::CreateQuery(D3DQUERYTYPE Type,IDirect3DQuery9** ppQuer
 
 IDirect3DQuery9::~IDirect3DQuery9()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkBridge_Release( m_pVk );
+		m_pVk = NULL;
+		return;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( m_device );
 	GLMPRINTF((">-A- ~IDirect3DQuery9"));
@@ -5251,6 +6049,9 @@ void IDirect3DDevice9::FullFlushStates()
 
 HRESULT IDirect3DDevice9::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType,UINT StartVertex,UINT PrimitiveCount)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_DrawPrimitive( m_pVk, (uint32_t)PrimitiveType, StartVertex, PrimitiveCount );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	DXABSTRACT_BREAK_ON_ERROR();
@@ -5290,6 +6091,9 @@ HRESULT IDirect3DDevice9::DrawPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType,UINT Pr
 // BE VERY CAREFUL what you do in this function. It's extremely hot, and calling the wrong GL API's in here will crush perf. on NVidia threaded drivers.
 HRESULT IDirect3DDevice9::DrawIndexedPrimitive( D3DPRIMITIVETYPE Type, INT BaseVertexIndex, UINT MinVertexIndex, UINT NumVertices, UINT startIndex, UINT primCount )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_DrawIndexedPrimitive( m_pVk, (uint32_t)Type, BaseVertexIndex, MinVertexIndex, NumVertices, startIndex, primCount );
+#endif
 	tmZone( TELEMETRY_LEVEL2, TMZF_NONE, "%s", __FUNCTION__ );
 	Assert( m_ctx->m_nCurOwnerThreadId == ThreadGetCurrentId() );
 		
@@ -5445,6 +6249,9 @@ draw_failed:
 
 HRESULT IDirect3DDevice9::DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE PrimitiveType,UINT MinVertexIndex,UINT NumVertices,UINT PrimitiveCount,CONST void* pIndexData,D3DFORMAT IndexDataFormat,CONST void* pVertexStreamZeroData,UINT VertexStreamZeroStride)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_DrawIndexedPrimitiveUP( m_pVk, (uint32_t)PrimitiveType, MinVertexIndex, NumVertices, PrimitiveCount, pIndexData, (uint32_t)IndexDataFormat, pVertexStreamZeroData, VertexStreamZeroStride );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	
@@ -5473,6 +6280,23 @@ void	d3drect_to_glmbox( D3DRECT *src, GLScissorBox_t *dst )
 
 HRESULT IDirect3DDevice9::Clear(DWORD Count,CONST D3DRECT* pRects,DWORD Flags,D3DCOLOR Color,float Z,DWORD Stencil)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkRect stackRects[16];
+		uint32_t n = 0;
+		if ( Count > 0 && pRects )
+		{
+			n = Count < 16 ? Count : 16;
+			for ( uint32_t i = 0; i < n; ++i )
+			{
+				stackRects[i].left = pRects[i].x1; stackRects[i].top = pRects[i].y1;
+				stackRects[i].right = pRects[i].x2; stackRects[i].bottom = pRects[i].y2;
+			}
+		}
+		return DxvkBridge_Clear( m_pVk, n, n ? stackRects : NULL, Flags, Color, Z, Stencil );
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 
 	if ( m_bFBODirty )
@@ -5518,6 +6342,9 @@ HRESULT IDirect3DDevice9::Clear(DWORD Count,CONST D3DRECT* pRects,DWORD Flags,D3
 
 HRESULT IDirect3DDevice9::SetTransform(D3DTRANSFORMSTATETYPE State,CONST D3DMATRIX* pMatrix)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetTransform( m_pVk, (uint32_t)State, (const float *)pMatrix );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	DXABSTRACT_BREAK_ON_ERROR();
@@ -5526,6 +6353,9 @@ HRESULT IDirect3DDevice9::SetTransform(D3DTRANSFORMSTATETYPE State,CONST D3DMATR
 
 HRESULT IDirect3DDevice9::SetTextureStageState(DWORD Stage,D3DTEXTURESTAGESTATETYPE Type,DWORD Value)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetTextureStageState( m_pVk, Stage, (uint32_t)Type, Value );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	DXABSTRACT_BREAK_ON_ERROR();
@@ -5534,6 +6364,15 @@ HRESULT IDirect3DDevice9::SetTextureStageState(DWORD Stage,D3DTEXTURESTAGESTATET
 
 HRESULT IDirect3DDevice9::ValidateDevice(DWORD* pNumPasses)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		uint32_t n = 1;
+		HRESULT hr = DxvkBridge_ValidateDevice( m_pVk, &n );
+		if ( pNumPasses ) *pNumPasses = n;
+		return hr;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	DXABSTRACT_BREAK_ON_ERROR();
@@ -5560,6 +6399,9 @@ HRESULT IDirect3DDevice9::LightEnable(DWORD Index,BOOL Enable)
 
 HRESULT IDirect3DDevice9::SetScissorRect(CONST RECT* pRect)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) { DxvkRect r; return DxvkBridge_SetScissorRect( m_pVk, ToglToVkRect( pRect, r ) ); }
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	//int nSurfaceHeight = m_ctx->m_drawingFBO->m_attach[ kAttColor0 ].m_tex->m_layout->m_key.m_ySize;
@@ -5572,6 +6414,15 @@ HRESULT IDirect3DDevice9::SetScissorRect(CONST RECT* pRect)
 
 HRESULT IDirect3DDevice9::GetDeviceCaps(D3DCAPS9* pCaps)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkCaps c = {};
+		HRESULT hr = DxvkBridge_DevGetDeviceCaps( m_pVk, &c );
+		if ( hr == S_OK && pCaps ) VkCapsToTogl( c, pCaps );
+		return hr;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	
@@ -5595,6 +6446,9 @@ HRESULT IDirect3DDevice9::GetDeviceCaps(D3DCAPS9* pCaps)
 
 HRESULT IDirect3DDevice9::TestCooperativeLevel()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_TestCooperativeLevel( m_pVk );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	// game calls this to see if device was lost.
@@ -5606,6 +6460,9 @@ HRESULT IDirect3DDevice9::TestCooperativeLevel()
 
 HRESULT IDirect3DDevice9::SetClipPlane(DWORD Index,CONST float* pPlane)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetClipPlane( m_pVk, Index, pPlane );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	Assert(Index<2);
@@ -5638,6 +6495,9 @@ HRESULT IDirect3DDevice9::SetClipPlane(DWORD Index,CONST float* pPlane)
 
 HRESULT IDirect3DDevice9::EvictManagedResources()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_EvictManagedResources( m_pVk );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	GLMPRINTF(("-X- IDirect3DDevice9::EvictManagedResources --> IGNORED"));
@@ -5654,6 +6514,9 @@ HRESULT IDirect3DDevice9::SetLight(DWORD Index,CONST D3DLIGHT9*)
 
 void IDirect3DDevice9::SetGammaRamp(UINT iSwapChain,DWORD Flags,CONST D3DGAMMARAMP* pRamp)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) { DxvkBridge_SetGammaRamp( m_pVk, iSwapChain, Flags, pRamp ); return; }
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	Assert( GetCurrentOwnerThreadId() == ThreadGetCurrentId() );
 	
@@ -5666,10 +6529,16 @@ void IDirect3DDevice9::SetGammaRamp(UINT iSwapChain,DWORD Flags,CONST D3DGAMMARA
 
 void TOGLMETHODCALLTYPE IDirect3DDevice9::SaveGLState()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return;
+#endif
 }
 
 void TOGLMETHODCALLTYPE IDirect3DDevice9::RestoreGLState()
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return;
+#endif
 	m_ctx->ForceFlushStates();
 
 	m_bFBODirty = true;
@@ -5677,6 +6546,9 @@ void TOGLMETHODCALLTYPE IDirect3DDevice9::RestoreGLState()
 
 void IDirect3DDevice9::AcquireThreadOwnership( )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return;
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	m_ctx->MakeCurrent( true );
 }
@@ -5684,18 +6556,27 @@ void IDirect3DDevice9::AcquireThreadOwnership( )
 
 void IDirect3DDevice9::ReleaseThreadOwnership( )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return;
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	m_ctx->ReleaseCurrent( true );
 }
 
 void IDirect3DDevice9::SetMaxUsedVertexShaderConstantsHintNonInline( uint nMaxReg )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return;
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	m_ctx->SetMaxUsedVertexShaderConstantsHint( nMaxReg );
 }
 
 HRESULT IDirect3DDevice9::SetRenderState( D3DRENDERSTATETYPE State, DWORD Value )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetRenderState( m_pVk, (uint32_t)State, Value );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	TOGL_NULL_DEVICE_CHECK;
@@ -6085,6 +6966,9 @@ HRESULT IDirect3DDevice9::SetRenderState( D3DRENDERSTATETYPE State, DWORD Value 
 
 HRESULT IDirect3DDevice9::SetSamplerStateNonInline( DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD Value )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) return DxvkBridge_SetSamplerState( m_pVk, Sampler, (uint32_t)Type, Value );
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 		
@@ -6142,6 +7026,18 @@ void IDirect3DDevice9::SetSamplerStatesNonInline(
 	DWORD Sampler, DWORD AddressU, DWORD AddressV, DWORD AddressW,
 	DWORD MinFilter, DWORD MagFilter, DWORD MipFilter )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		DxvkBridge_SetSamplerState( m_pVk, Sampler, D3DSAMP_ADDRESSU, AddressU );
+		DxvkBridge_SetSamplerState( m_pVk, Sampler, D3DSAMP_ADDRESSV, AddressV );
+		DxvkBridge_SetSamplerState( m_pVk, Sampler, D3DSAMP_ADDRESSW, AddressW );
+		DxvkBridge_SetSamplerState( m_pVk, Sampler, D3DSAMP_MINFILTER, MinFilter );
+		DxvkBridge_SetSamplerState( m_pVk, Sampler, D3DSAMP_MAGFILTER, MagFilter );
+		DxvkBridge_SetSamplerState( m_pVk, Sampler, D3DSAMP_MIPFILTER, MipFilter );
+		return;
+	}
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 		
@@ -6154,6 +7050,9 @@ void IDirect3DDevice9::SetSamplerStatesNonInline(
 
 HRESULT IDirect3DDevice9::SetTextureNonInline(DWORD Stage,IDirect3DBaseTexture9* pTexture)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk ) { m_textures[Stage] = pTexture; return DxvkBridge_SetTexture( m_pVk, Stage, pTexture ? pTexture->m_pVk : NULL ); }
+#endif
 	GL_BATCH_PERF_CALL_TIMER;
 	GL_PUBLIC_ENTRYPOINT_CHECKS( this );
 	Assert( Stage < GLM_SAMPLER_COUNT );
@@ -6558,6 +7457,18 @@ D3DXPLANE* D3DXPlaneTransform( D3DXPLANE *pOut, CONST D3DXPLANE *pP, CONST D3DXM
 
 IDirect3D9 *Direct3DCreate9(UINT SDKVersion)
 {
+#ifdef DXVK_BRIDGE
+	if ( TOGL_UseVulkanRenderer() )
+	{
+		void *vkD3D9 = DxvkBridge_Create9( SDKVersion );
+		if ( !vkD3D9 )
+			Error( "Failed to initialize DXVK-native (" DXVK_BRIDGE_LIBNAME ") for -vulkan mode!" );
+		IDirect3D9 *pObj = new IDirect3D9;
+		pObj->m_pVk = vkD3D9;
+		Msg( "[DXVK] Initialized DXVK-native D3D9 backend (Vulkan)\n" );
+		return pObj;
+	}
+#endif
 	GLMPRINTF(( "-X- Direct3DCreate9: %d", SDKVersion ));
 
 	return new IDirect3D9;

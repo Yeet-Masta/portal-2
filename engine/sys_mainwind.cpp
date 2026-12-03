@@ -94,6 +94,9 @@ extern IVAudio * vaudio;
 #endif
 
 // memdbgon must be the last include file in a .cpp file!!!
+#ifdef DXVK_BRIDGE
+#include "togl/vulkanrenderer.h"
+#endif
 #include "tier0/memdbgon.h"
 
 void S_BlockSound (void);
@@ -1146,7 +1149,11 @@ bool CGame::CreateGameWindow( void )
 
 	if ( IsOpenGL() )
 	{
+#ifdef DXVK_BRIDGE
+		V_strcat( windowName, TOGL_UseVulkanRenderer() ? " - Vulkan" : " - OpenGL", sizeof( windowName ) );
+#else
 		V_strcat( windowName, " - OpenGL", sizeof( windowName ) );
+#endif
 	}
 
 #if PIX_ENABLE || defined( PIX_INSTRUMENTATION )

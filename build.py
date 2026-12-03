@@ -14,6 +14,8 @@ The "Critical Port Invariants" from AGENTS.md are carried over here:
   * VPhysics-Jolt is cloned at a pinned commit and patched from
     thirdparty/patches/vphysics-jolt-portal2.patch, built with -std=gnu++17 + GAME_PORTAL2.
   * No Bink / Miles: vaudio_miles is the dr_mp3 replacement.
+  * Linux: togl is built with DXVK_BRIDGE (optional Vulkan renderer, `-vulkan`); the
+    `dxvk` target builds DXVK-native's libdxvk_d3d9.so with meson/ninja.
 """
 
 import argparse
@@ -54,6 +56,19 @@ JOLT_REPO = "https://github.com/misyltoad/VPhysics-Jolt"
 JOLT_COMMIT = "4c9016b0426ec5272e7b7b5e16ec7977bae22a9d"
 JOLT_PATCH = ROOT / "thirdparty" / "patches" / "vphysics-jolt-portal2.patch"
 
+# DXVK-native (Linux): optional Vulkan renderer. togl's DXVK_BRIDGE (togl/linuxwin/dxvk_bridge.cpp)
+# compiles against DXVK's d3d9 headers and dlopens bin/libdxvk_d3d9.so when run with -vulkan.
+DXVK_DIR = ROOT / "thirdparty" / "dxvk"
+DXVK_REPO = "https://github.com/doitsujin/dxvk"
+DXVK_TAG = "v3.2"
+DXVK_MESON_OPTS = [
+    "--buildtype=release", "-Dbuild_id=false",
+    "-Denable_d3d9=true", "-Denable_d3d8=false", "-Denable_d3d10=false",
+    "-Denable_d3d11=false", "-Denable_dxgi=false",
+    # togl passes an SDL_Window* as the HWND: the SDL2 WSI is required.
+    "-Dnative_sdl2=enabled", "-Dnative_sdl3=disabled", "-Dnative_glfw=disabled",
+]
+
 # ---------------------------------------------------------------------------
 # Platform tables. PLATFORM is selected in main(); everything below reads the
 # globals that configure_platform() fills in.
@@ -85,6 +100,9 @@ PLATFORMS = {
             "USE_SDL", "DX_TO_GL_ABSTRACTION", "GL_GLEXT_PROTOTYPES",
             "NDEBUG", "_DLL_EXT=.so", "NO_CEG", "PORTAL2", "USE_POSIX_MMAP",
             "_FILE_OFFSET_BITS=64",
+            # togl can forward D3D9 to DXVK-native (Vulkan) with -vulkan; OpenGL stays the default.
+            # Global, because it changes the layout of togl's IUnknown (dxabstract.h).
+            "DXVK_BRIDGE",
         ],
         "includes": ["/usr/include/SDL2", "/usr/include/freetype2"],
         "libdirs": [],
@@ -332,6 +350,48 @@ def ensure_jolt():
         subprocess.check_call(["git", "-C", str(JOLT_DIR), "checkout", "-q", "--", "."])
         print("Applying thirdparty/patches/vphysics-jolt-portal2.patch ...")
         subprocess.check_call(["git", "-C", str(JOLT_DIR), "apply", str(JOLT_PATCH)])
+
+
+def ensure_dxvk():
+    """Shallow-clone DXVK at the pinned tag (with submodules): its native d3d9 headers are
+    needed to compile togl's DXVK bridge, and its sources to build libdxvk_d3d9.so."""
+    if PLATFORM != "linux":
+        return
+    if not (DXVK_DIR / "include" / "native" / "directx" / "d3d9.h").exists():
+        print(f"Cloning DXVK {DXVK_TAG} into {DXVK_DIR} ...")
+        if DXVK_DIR.exists():
+            shutil.rmtree(DXVK_DIR)
+        subprocess.check_call(["git", "-c", "core.autocrlf=false", "clone", "--depth", "1", "--branch", DXVK_TAG,
+                               "--recurse-submodules", "--shallow-submodules", DXVK_REPO, str(DXVK_DIR)])
+
+
+def dxvk_tools_missing():
+    return [t for t in ("meson", "ninja") if not shutil.which(t)] + \
+           ([] if (shutil.which("glslang") or shutil.which("glslangValidator")) else ["glslang (glslang-tools)"])
+
+
+def build_dxvk(name: str, cfg: dict, force: bool = False):
+    """Build DXVK-native's d3d9 with meson/ninja and install it as bin/libdxvk_d3d9.so."""
+    print(f"\n=== Building target: {name} (meson) [{PLATFORM}] ===")
+    missing = dxvk_tools_missing()
+    if missing:
+        print(f"  [ERROR] {name} needs: {', '.join(missing)} (apt install meson ninja-build glslang-tools)")
+        return False
+    bdir = BUILD_DIR / "dxvk"
+    if force and bdir.exists():
+        shutil.rmtree(bdir)
+    if not (bdir / "build.ninja").exists():
+        subprocess.check_call(["meson", "setup", str(bdir), str(DXVK_DIR)] + DXVK_MESON_OPTS)
+    if subprocess.run(["ninja", "-C", str(bdir)]).returncode != 0:
+        return False
+    libs = sorted(p for p in (bdir / "src" / "d3d9").glob("libdxvk_d3d9.so*") if not p.is_symlink())
+    if not libs:
+        print(f"  [ERROR] libdxvk_d3d9.so not found under {bdir / 'src' / 'd3d9'}")
+        return False
+    out = Path(cfg["output"])
+    shutil.copy2(libs[0], out)
+    print(f"  [OK] {libs[0].name} -> {out}")
+    return True
 
 
 _dir_listing_cache = {}
@@ -747,6 +807,8 @@ def _lib_candidates(lib: str):
 
 def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
     cfg = merge_platform_cfg(cfg)
+    if cfg["type"] == "meson":
+        return build_dxvk(name, cfg, force)
     print(f"\n=== Building target: {name} ({cfg['type']}) [{PLATFORM}] ===")
     vpc_data = {"files": [], "defines": [], "includes": [], "libs": [], "sys_libs": [], "frameworks": []}
     if cfg.get("vpc"):
@@ -1029,6 +1091,18 @@ def make_targets():
             "includes": ["common", "common/blobulator", "blobulator"],
             "cflags": ["-include", str(ROOT / "public/tier0/platform.h")],  # sources assume a PCH
         },
+        # togl -> DXVK-native forwarding (-vulkan). Own translation unit: it includes DXVK's
+        # d3d9.h, which must never meet togl's dxabstract.h. Linked statically into togl.
+        "dxvk_bridge": {
+            "type": "static", "out": ("lib", "dxvk_bridge"), "platforms": ["linux"],
+            "includes": ["togl/linuxwin", "thirdparty/dxvk/include/native/directx",
+                         "thirdparty/dxvk/include/native/windows", "thirdparty/dxvk/include/native"],
+            "extra_files": ["togl/linuxwin/dxvk_bridge.cpp"],
+            "cxxflags": ["-std=gnu++17"],
+        },
+        # DXVK-native's d3d9 (meson/ninja), loaded by the bridge at run time. Part of "all"
+        # only when meson, ninja and glslang are installed.
+        "dxvk": {"type": "meson", "out": ("bin", "dxvk_d3d9", True), "platforms": ["linux"]},
         "togl": {
             "type": "dylib", "out": ("bin", "togl", True),
             "platforms": ["linux"],  # Windows renders through native Direct3D 9
@@ -1042,6 +1116,7 @@ def make_targets():
                 "togl/linuxwin/cglmbuffer.cpp", "togl/linuxwin/cglmquery.cpp",
             ],  # intelglmallocworkaround.cpp is OSX-only (mach_override)
             "libs": ["tier0", "vstdlib", "tier1", "tier2", "interfaces", "mathlib", "SDL2"],
+            "linux": {"libs": ["dxvk_bridge"]},
             "windows": {"sys_libs": ["opengl32"]},
         },
         "filesystem_stdio": {
@@ -1276,6 +1351,7 @@ def main():
     args = parser.parse_args()
 
     configure_platform(args.platform, args.opt)
+    ensure_dxvk()
     ensure_jolt()
     ensure_responserules()
     ensure_zlib()
@@ -1298,6 +1374,10 @@ def main():
 
     target_list = ([t for t, c in targets.items() if PLATFORM in c.get("platforms", [PLATFORM])]
                    if "all" in args.targets else args.targets)
+    if "all" in args.targets and "dxvk" in target_list and dxvk_tools_missing():
+        target_list.remove("dxvk")
+        print(f"[NOTE] Skipping dxvk (Vulkan renderer): install {', '.join(dxvk_tools_missing())} "
+              "and run `build.py --platform linux dxvk` to use -vulkan.")
     failed = []
     for t in target_list:
         if t not in targets:
