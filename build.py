@@ -57,6 +57,22 @@ DXVK_URL = f"https://github.com/doitsujin/dxvk/releases/download/v{DXVK_VERSION}
 DXVK_SHA256 = "d96bbb820d63b6a6eda58631136f16165776b2d2d6271da3f519825b27130b9d"  # of x64/d3d9.dll
 DXVK_DIR = ROOT / "build_support" / "deps" / f"dxvk-{DXVK_VERSION}"
 
+# Bink videos play through FFmpeg (avi/bik_ffmpeg.cpp in valve_avi). Linux links the
+# system FFmpeg; Windows builds a small static LGPL FFmpeg (Bink decoders only).
+FFMPEG_REPO = "https://github.com/FFmpeg/FFmpeg"
+FFMPEG_TAG = "n7.1"
+FFMPEG_SRC = ROOT / "build_support" / "deps" / "ffmpeg-src"
+FFMPEG_BUILD = ROOT / "build_support" / "deps" / "ffmpeg-build"
+FFMPEG_PREFIX = ROOT / "build_support" / "deps" / "ffmpeg"
+FFMPEG_LIBS = ["avformat", "avcodec", "swscale", "swresample", "avutil"]
+FFMPEG_CONFIGURE = [
+    "--enable-static", "--disable-shared", "--disable-programs", "--disable-doc", "--disable-network",
+    "--disable-autodetect", "--disable-debug", "--disable-x86asm", "--disable-everything",
+    "--disable-avdevice", "--disable-avfilter", "--disable-postproc",
+    "--enable-avformat", "--enable-avcodec", "--enable-swscale", "--enable-swresample",
+    "--enable-decoder=bink,binkaudio_rdft,binkaudio_dct", "--enable-demuxer=bink", "--enable-protocol=file",
+]
+
 JOLT_DIR = ROOT / "thirdparty" / "vphysics-jolt"
 JOLT_REPO = "https://github.com/misyltoad/VPhysics-Jolt"
 JOLT_COMMIT = "4c9016b0426ec5272e7b7b5e16ec7977bae22a9d"
@@ -421,6 +437,42 @@ def ensure_dxvk():
         dll.parent.mkdir(parents=True, exist_ok=True)
         dll.write_bytes(dll_bytes)
     return dll
+
+
+def short_path(p: Path) -> str:
+    """Windows: 8.3 path without spaces (FFmpeg's configure rejects paths with spaces)."""
+    if not HOST_WINDOWS:
+        return str(p)
+    import ctypes
+    buf = ctypes.create_unicode_buffer(1024)
+    n = ctypes.windll.kernel32.GetShortPathNameW(str(p), buf, len(buf))
+    return (buf.value if n else str(p)).replace("\\", "/")
+
+
+def ensure_ffmpeg():
+    """Windows: fetch FFmpeg (pinned tag) and build a static Bink-only FFmpeg into build_support/deps/ffmpeg."""
+    if PLATFORM != "windows":
+        return
+    if (FFMPEG_PREFIX / "lib" / "libavcodec.a").exists():
+        return
+    if not (FFMPEG_SRC / "configure").exists():
+        print(f"Fetching FFmpeg {FFMPEG_TAG} (Bink video playback) into {FFMPEG_SRC} ...")
+        FFMPEG_SRC.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.check_call(["git", "-c", "core.autocrlf=false", "-c", "advice.detachedHead=false", "clone",
+                               "--depth", "1", "--branch", FFMPEG_TAG, FFMPEG_REPO, str(FFMPEG_SRC)])
+    FFMPEG_BUILD.mkdir(parents=True, exist_ok=True)
+    FFMPEG_PREFIX.mkdir(parents=True, exist_ok=True)
+    if HOST_WINDOWS:
+        toolchain = ["--target-os=mingw32", "--arch=x86_64", "--cc=gcc"]
+    else:
+        toolchain = ["--target-os=mingw32", "--arch=x86_64", "--enable-cross-compile",
+                     "--cross-prefix=x86_64-w64-mingw32-"]
+    print("Building a static Bink-only FFmpeg (one-time, a few minutes) ...")
+    build_dir = short_path(FFMPEG_BUILD)
+    subprocess.check_call(["sh", short_path(FFMPEG_SRC) + "/configure", "--prefix=" + short_path(FFMPEG_PREFIX)]
+                          + toolchain + FFMPEG_CONFIGURE, cwd=build_dir)
+    subprocess.check_call(["make", f"-j{os.cpu_count() or 4}"], cwd=build_dir)
+    subprocess.check_call(["make", "install"], cwd=build_dir)
 
 
 def eval_vpc_cond(expr: str, conds: dict) -> bool:
@@ -1033,10 +1085,17 @@ def make_targets():
                  "no_memoverride": True, "defines": ["SOURCE_NO_MINMAX_MACROS"], "cflags": ["-w"],
                  "extra_files": [str(ZLIB_DIR / f"{n}.c") for n in ZLIB_SOURCES]},
         # Windows engine requires IAvi (sys_dll2.cpp CEngineAPI::Connect); AVI via Video for Windows.
-        "valve_avi": {"type": "dylib", "vpc": "avi/valve_avi.vpc", "out": ("bin", "valve_avi"), "platforms": ["windows"],
+        # IAvi (Video for Windows) + IBik backed by FFmpeg (avi/bik_ffmpeg.cpp); bink.cpp needs the Bink SDK.
+        "valve_avi": {"type": "dylib", "vpc": "avi/valve_avi.vpc", "out": ("bin", "valve_avi"),
                       "exclude_basenames": ["bink.cpp", "quicktime.cpp"],
+                      "extra_files": ["avi/bik_ffmpeg.cpp"], "cxxflags": ["-std=gnu++17"],
                       "libs": ["tier0", "vstdlib", "tier1", "tier2", "tier3", "interfaces", "mathlib"],
-                      "sys_libs": ["vfw32", "msacm32"]},
+                      "sys_libs": FFMPEG_LIBS,
+                      "windows": {"defines": ["SOURCE_NO_MINMAX_MACROS"], "includes": [str(FFMPEG_PREFIX / "include")],
+                                  "ldflags": ["-L" + str(FFMPEG_PREFIX / "lib")],
+                                  "sys_libs": ["vfw32", "msacm32", "winmm", "bcrypt"]},
+                      # Linux: Bink only (avi.cpp is Video for Windows), system FFmpeg
+                      "linux": {"vpc": None}},
         "steam_api": {
             "type": "dylib", "out": ("bin", "steam_api", True), "no_memoverride": True,
             "cflags": ["-fvisibility=default"], "extra_files": [S("steam_api_stub.cpp")],
@@ -1112,8 +1171,8 @@ def make_targets():
         },
         "launcher": {
             "type": "dylib", "vpc": "launcher/launcher.vpc", "out": ("bin", "launcher"),
-            "defines": ["LAUNCHERONLY"],
-            # Windows engine requires IAvi: load valve_avi.dll (BINK_VIDEO stays off, no Bink SDK)
+            # valve_avi provides IBik (FFmpeg) everywhere and IAvi on Windows, which the Windows engine requires
+            "defines": ["LAUNCHERONLY", "BINK_VIDEO"],
             "windows": {"defines": ["AVI_VIDEO"]},
             "libs": ["tier0", "vstdlib", "togl", "steam_api", "appframework", "tier1", "tier2", "tier3", "interfaces", "mathlib", "SDL2"],
         },
@@ -1210,10 +1269,10 @@ def make_targets():
         },
         "engine": {
             "type": "dylib", "vpc": "engine/engine.vpc", "out": ("bin", "engine"),
-            "defines": ["ENGINE_DLL", "USE_BREAKPAD_HANDLER=0"],
+            "defines": ["ENGINE_DLL", "USE_BREAKPAD_HANDLER=0", "BINK_VIDEO"],
             "undefines": PUZZLEMAKER_FIX,
             "includes": ["engine", "engine/audio", "engine/audio/private", "engine/audio/public", "thirdparty/bzip2"],
-            # bink.cpp: no Bink SDK -> g_pBIK stays NULL (AGENTS.md invariant #5)
+            # bink.cpp needs the Bink SDK; IBik comes from valve_avi (FFmpeg, avi/bik_ffmpeg.cpp)
             "exclude_basenames": ["snd_dev_openal.cpp", "bink.cpp"],
             "libs": ["tier0", "vstdlib", "togl", "steam_api", "appframework", "tier1", "tier2", "tier3", "interfaces", "mathlib", "bitmap", "vtf", "vpklib", "dmxloader", "vgui_controls", "matsys_controls", "videocfg", "SDL2", "jpeg"],
             "sys_libs": ["z", "bz2"],
@@ -1243,7 +1302,7 @@ def make_targets():
         "client": {
             "type": "dylib", "vpc": "game/client/client_portal2.vpc", "vpc_conds": {"NO_STEAM": True},
             "out": ("game", "client"),
-            "defines": ["CLIENT_DLL", "PORTAL2", "PORTAL", "GAMEUI_EMBEDDED", "GAMEUI_EXPORTS", "NO_STEAM"],
+            "defines": ["CLIENT_DLL", "PORTAL2", "PORTAL", "GAMEUI_EMBEDDED", "GAMEUI_EXPORTS", "NO_STEAM", "BINK_VIDEO"],
             "undefines": PUZZLEMAKER_FIX,
             "cflags": ["-include", str(ROOT / "public/tier0/platform.h")],
             "exclude_basenames": ["vratemapdialog.cpp", "vquickplay.cpp"],
@@ -1315,6 +1374,7 @@ def main():
     ensure_jolt()
     ensure_responserules()
     ensure_zlib()
+    ensure_ffmpeg()
 
     targets = make_targets()
 

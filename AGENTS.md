@@ -13,7 +13,7 @@ Guide for AI agents working on this **native 64-bit Linux (x86_64) port of Porta
 ```bash
 # deps (Ubuntu/Debian)
 sudo apt install clang libsdl2-dev libfreetype-dev libfontconfig-dev libjpeg-turbo8-dev \
-                 libcurl4-openssl-dev libbz2-dev uuid-dev zlib1g-dev
+                 libcurl4-openssl-dev libbz2-dev uuid-dev zlib1g-dev \n                 libavformat-dev libavcodec-dev libswscale-dev libswresample-dev libavutil-dev
 
 python3 build.py --platform linux all             # everything (first build ~1-2 h on 4 cores)
 python3 build.py --platform linux server client   # incremental: only changed files recompile
@@ -103,7 +103,7 @@ cd build_linux/game
      - Pointer→int casts in blobulator
    - Typical symptoms of a new one: garbage after save/load, network-table or entity mismatches, crashes in pointer arithmetic, hashes or file parsers. Grep for `(int)` / `(DWORD)` / `(uint32)` casts of pointers, and for `long` in serialized structs.
 5. **Missing proprietary pieces:**
-   - **No Bink**: `avi/bink.cpp` is excluded and `g_pBIK == NULL`; always null-guard `g_pBIK` (videos and animated screens don't play).
+   - **No Bink SDK**: `avi/bink.cpp` is excluded. `valve_avi` provides `IBik` through FFmpeg instead (`avi/bik_ffmpeg.cpp`, ported from the macOS fork): Linux links the system FFmpeg, Windows a static Bink-only FFmpeg that build.py builds once into `build_support/deps/ffmpeg`. Movie audio goes to the engine's SDL mixer on Linux (`IBik::SDLMixerAudioCallback`) and to its own waveOut stream on Windows. `BINK_VIDEO` is defined for `engine`, `launcher` and `client`. Still null-guard `g_pBIK`: it is NULL if `valve_avi` fails to load.
    - **No Miles**: `vaudio_miles.so` is our dr_mp3 replacement (`vaudio_drmp3/`).
    - **No Steam**: built with `NO_STEAM`; `libsteam_api.so` is a stub where everything reports "Steam not running" (LAN/offline only).
    - **ResponseRules**: the real runtime is built from Mapbase's source (NPC and turret "talker" lines). It is compiled against *this* tree's `public/responserules` headers; do **not** define `MAPBASE`.
