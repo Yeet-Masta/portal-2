@@ -7,3 +7,4 @@ build_linux/
 build_windows/
 build_support/deps/
 thirdparty/mapbase-rr/
+thirdparty/dxvk/

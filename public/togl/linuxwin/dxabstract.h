@@ -26,12 +26,18 @@ struct TOGL_CLASS IUnknown
 {
 	int	m_refcount[2];
 	bool m_mark;
+#ifdef DXVK_BRIDGE
+	void *m_pVk;
+#endif
 		
 	IUnknown()
 	{
 		m_refcount[0] = 1;
 		m_refcount[1] = 0;
 		m_mark = (IUNKNOWN_ALLOC_SPEW_MARK_ALL != 0);	// either all are marked, or only the ones that have SetMark(true) called on them
+#ifdef DXVK_BRIDGE
+		m_pVk = NULL;
+#endif
 
 		#if IUNKNOWN_ALLOC_SPEW
 			if (m_mark)
@@ -392,6 +398,9 @@ class simple_bitmap;
 struct TOGL_CLASS IDirect3DDevice9 : public IUnknown
 {
 	friend class GLMContext;
+#ifdef DXVK_BRIDGE
+	friend struct IDirect3D9;
+#endif
 	friend struct IDirect3DBaseTexture9;
 	friend struct IDirect3DTexture9;
 	friend struct IDirect3DCubeTexture9;
@@ -543,7 +552,11 @@ struct TOGL_CLASS IDirect3DDevice9 : public IUnknown
 
 	void TOGLMETHODCALLTYPE AcquireThreadOwnership( );
 	void TOGLMETHODCALLTYPE ReleaseThreadOwnership( );
+#ifdef DXVK_BRIDGE
+	inline ThreadId_t TOGLMETHODCALLTYPE GetCurrentOwnerThreadId() const { return m_pVk ? ThreadGetCurrentId() : m_ctx->m_nCurOwnerThreadId; }
+#else
 	inline ThreadId_t TOGLMETHODCALLTYPE GetCurrentOwnerThreadId() const { return m_ctx->m_nCurOwnerThreadId; }
+#endif
 
 	FORCEINLINE void TOGLMETHODCALLTYPE SetMaxUsedVertexShaderConstantsHint( uint nMaxReg );
 	void TOGLMETHODCALLTYPE SetMaxUsedVertexShaderConstantsHintNonInline( uint nMaxReg );
@@ -719,6 +732,10 @@ private:
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetSamplerState( DWORD Sampler, D3DSAMPLERSTATETYPE Type, DWORD Value )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return SetSamplerStateNonInline( Sampler, Type, Value );
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	return SetSamplerStateNonInline( Sampler, Type, Value );
 #else
@@ -777,6 +794,13 @@ FORCEINLINE void TOGLMETHODCALLTYPE IDirect3DDevice9::SetSamplerStates(
 	DWORD Sampler, DWORD AddressU, DWORD AddressV, DWORD AddressW,
 	DWORD MinFilter, DWORD MagFilter, DWORD MipFilter )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+	{
+		SetSamplerStatesNonInline( Sampler, AddressU, AddressV, AddressW, MinFilter, MagFilter, MipFilter );
+		return;
+	}
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	SetSamplerStatesNonInline( Sampler, AddressU, AddressV, AddressW, MinFilter, MagFilter, MipFilter );
 #else
@@ -791,6 +815,10 @@ FORCEINLINE void TOGLMETHODCALLTYPE IDirect3DDevice9::SetSamplerStates(
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetTexture(DWORD Stage,IDirect3DBaseTexture9* pTexture)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return SetTextureNonInline( Stage, pTexture );
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	return SetTextureNonInline( Stage, pTexture );
 #else
@@ -887,6 +915,10 @@ FORCEINLINE GLenum D3DStencilOpToGL( DWORD operation )
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetRenderStateInline( D3DRENDERSTATETYPE State, DWORD Value )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return SetRenderState( State, Value );
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	return SetRenderState( State, Value );
 #else
@@ -1161,6 +1193,10 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetRenderStateConstInli
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetIndices(IDirect3DIndexBuffer9* pIndexData)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return SetIndicesNonInline( pIndexData );
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	return SetIndicesNonInline( pIndexData );
 #else
@@ -1173,6 +1209,10 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetIndices(IDirect3DInd
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetStreamSource(UINT StreamNumber,IDirect3DVertexBuffer9* pStreamData,UINT OffsetInBytes,UINT Stride)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return SetStreamSourceNonInline( StreamNumber, pStreamData, OffsetInBytes, Stride );
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	return SetStreamSourceNonInline( StreamNumber, pStreamData, OffsetInBytes, Stride );
 #else
@@ -1210,6 +1250,10 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetStreamSource(UINT St
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetVertexShaderConstantF(UINT StartRegister,CONST float* pConstantData,UINT Vector4fCount)	// groups of 4 floats!
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return SetVertexShaderConstantFNonInline( StartRegister, pConstantData, Vector4fCount );
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	return SetVertexShaderConstantFNonInline( StartRegister, pConstantData, Vector4fCount );
 #else
@@ -1222,6 +1266,10 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetVertexShaderConstant
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetVertexShaderConstantB(UINT StartRegister,CONST BOOL* pConstantData,UINT  BoolCount)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return SetVertexShaderConstantBNonInline( StartRegister, pConstantData, BoolCount );
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	return SetVertexShaderConstantBNonInline( StartRegister, pConstantData, BoolCount );
 #else
@@ -1234,6 +1282,10 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetVertexShaderConstant
 
 FORCEINLINE HRESULT IDirect3DDevice9::SetVertexShaderConstantI(UINT StartRegister,CONST int* pConstantData,UINT Vector4iCount)		// groups of 4 ints!
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return SetVertexShaderConstantINonInline( StartRegister, pConstantData, Vector4iCount );
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	return SetVertexShaderConstantINonInline( StartRegister, pConstantData, Vector4iCount );
 #else
@@ -1246,6 +1298,10 @@ FORCEINLINE HRESULT IDirect3DDevice9::SetVertexShaderConstantI(UINT StartRegiste
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetPixelShaderConstantF(UINT StartRegister,CONST float* pConstantData,UINT Vector4fCount)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return SetPixelShaderConstantFNonInline( StartRegister, pConstantData, Vector4fCount );
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	return SetPixelShaderConstantFNonInline(StartRegister, pConstantData, Vector4fCount);
 #else
@@ -1258,6 +1314,10 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetPixelShaderConstantF
 
 HRESULT IDirect3DDevice9::SetVertexShader(IDirect3DVertexShader9* pShader)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return SetVertexShaderNonInline( pShader );
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	return SetVertexShaderNonInline(pShader);
 #else
@@ -1270,6 +1330,10 @@ HRESULT IDirect3DDevice9::SetVertexShader(IDirect3DVertexShader9* pShader)
 
 FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetPixelShader(IDirect3DPixelShader9* pShader)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return SetPixelShaderNonInline( pShader );
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	return SetPixelShaderNonInline(pShader);
 #else
@@ -1282,6 +1346,10 @@ FORCEINLINE HRESULT TOGLMETHODCALLTYPE IDirect3DDevice9::SetPixelShader(IDirect3
 
 FORCEINLINE HRESULT IDirect3DDevice9::SetVertexDeclaration(IDirect3DVertexDeclaration9* pDecl)
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return SetVertexDeclarationNonInline( pDecl );
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	return SetVertexDeclarationNonInline(pDecl);
 #else
@@ -1293,6 +1361,10 @@ FORCEINLINE HRESULT IDirect3DDevice9::SetVertexDeclaration(IDirect3DVertexDeclar
 
 FORCEINLINE void IDirect3DDevice9::SetMaxUsedVertexShaderConstantsHint( uint nMaxReg )
 {
+#ifdef DXVK_BRIDGE
+	if ( m_pVk )
+		return;
+#endif
 #if GLMDEBUG || GL_BATCH_PERF_ANALYSIS
 	return SetMaxUsedVertexShaderConstantsHintNonInline( nMaxReg );
 #else
