@@ -116,9 +116,10 @@ DECLARE_FIELD_SIZE( FIELD_TICK,			sizeof(int))
 DECLARE_FIELD_SIZE( FIELD_MODELNAME,	sizeof(int))
 DECLARE_FIELD_SIZE( FIELD_SOUNDNAME,	sizeof(int))
 DECLARE_FIELD_SIZE( FIELD_INPUT,		sizeof(int))
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(__GNUC__)
 DECLARE_FIELD_SIZE( FIELD_FUNCTION,		sizeof(void *))
-#elif defined(POSIX)
+#elif defined(POSIX) || defined(__GNUC__)
+// (MinGW too: GCC uses the Itanium member pointer layout on Windows as well)
 // pointer to members under gnuc are 8bytes if you have a virtual func
 DECLARE_FIELD_SIZE( FIELD_FUNCTION,		2 * sizeof(void *))
 #else
