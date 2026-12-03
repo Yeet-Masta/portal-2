@@ -148,6 +148,66 @@ CShaderDeviceMgrDx8::~CShaderDeviceMgrDx8()
 #include <Carbon/Carbon.h>
 #endif
 
+#if defined( _WIN32 ) && !defined( DX_TO_GL_ABSTRACTION ) && !defined( _X360 ) && !defined( DO_DX9_HOOK )
+//-----------------------------------------------------------------------------
+// Optional Vulkan renderer: DXVK's Direct3D 9 implementation, shipped as
+// bin\dxvk\d3d9.dll. Selected with -vulkan, or with a portal2\cfg\renderer.txt
+// that starts with "vulkan"; -d3d9 forces the system Direct3D 9. Falls back to
+// the system Direct3D 9 if DXVK can't be loaded (e.g. no Vulkan driver).
+//-----------------------------------------------------------------------------
+static bool WantVulkanRenderer()
+{
+	if ( CommandLine()->FindParm( "-d3d9" ) )
+		return false;
+	if ( CommandLine()->FindParm( "-vulkan" ) )
+		return true;
+	bool bVulkan = false;
+	if ( FILE *fp = fopen( "portal2/cfg/renderer.txt", "r" ) )
+	{
+		char buf[32] = { 0 };
+		bVulkan = ( fgets( buf, sizeof( buf ), fp ) != NULL ) && !Q_strnicmp( buf, "vulkan", 6 );
+		fclose( fp );
+	}
+	return bVulkan;
+}
+
+static IDirect3D9 *CreateDirect3D9Object()
+{
+	if ( WantVulkanRenderer() )
+	{
+		// This DLL lives in bin\; DXVK sits in bin\dxvk\ under the same name as
+		// the system d3d9.dll, so load it by full path.
+		char szPath[MAX_PATH] = { 0 };
+		HMODULE hSelf = NULL;
+		if ( GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+				(LPCSTR)&CreateDirect3D9Object, &hSelf ) &&
+			GetModuleFileNameA( hSelf, szPath, sizeof( szPath ) ) )
+		{
+			char *pSlash = strrchr( szPath, '\\' );
+			if ( pSlash )
+				pSlash[1] = '\0';
+			Q_strncat( szPath, "dxvk\\d3d9.dll", sizeof( szPath ) );
+
+			HMODULE hDXVK = LoadLibraryExA( szPath, NULL, LOAD_WITH_ALTERED_SEARCH_PATH );
+			if ( hDXVK )
+			{
+				typedef IDirect3D9 *( WINAPI *Direct3DCreate9Fn )( UINT );
+				Direct3DCreate9Fn pfnCreate = (Direct3DCreate9Fn)GetProcAddress( hDXVK, "Direct3DCreate9" );
+				IDirect3D9 *pD3D = pfnCreate ? pfnCreate( D3D_SDK_VERSION ) : NULL;
+				if ( pD3D )
+				{
+					Msg( "Renderer: Vulkan (DXVK, %s)\n", szPath );
+					return pD3D;
+				}
+				FreeLibrary( hDXVK );
+			}
+		}
+		Warning( "Vulkan renderer requested but %s could not be used; falling back to Direct3D 9.\n", szPath[0] ? szPath : "bin\\dxvk\\d3d9.dll" );
+	}
+	return Direct3DCreate9( D3D_SDK_VERSION );
+}
+#endif
+
 //-----------------------------------------------------------------------------
 // Connect, disconnect
 //-----------------------------------------------------------------------------
@@ -164,6 +224,8 @@ bool CShaderDeviceMgrDx8::Connect( CreateInterfaceFn factory )
 
 #if defined( DO_DX9_HOOK )
 	m_pD3D = Direct3DCreate9Hook(D3D_SDK_VERSION);
+#elif defined( _WIN32 ) && !defined( DX_TO_GL_ABSTRACTION ) && !defined( _X360 )
+	m_pD3D = CreateDirect3D9Object();
 #else
 	m_pD3D = Direct3DCreate9(D3D_SDK_VERSION);
 #endif

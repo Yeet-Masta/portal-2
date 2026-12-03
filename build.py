@@ -49,6 +49,14 @@ ZLIB_SOURCES = ["adler32", "compress", "crc32", "deflate", "gzclose", "gzlib", "
                 "infback", "inffast", "inflate", "inftrees", "trees", "uncompr", "zutil"]
 BUNDLED_ZLIB = False
 
+# Optional Vulkan renderer on Windows: DXVK's prebuilt d3d9.dll, copied to
+# bin/dxvk/d3d9.dll and loaded by shaderapidx9 when the game runs with -vulkan.
+# Set P2_NO_DXVK=1 to skip the download.
+DXVK_VERSION = "3.2"
+DXVK_URL = f"https://github.com/doitsujin/dxvk/releases/download/v{DXVK_VERSION}/dxvk-{DXVK_VERSION}.tar.gz"
+DXVK_SHA256 = "d96bbb820d63b6a6eda58631136f16165776b2d2d6271da3f519825b27130b9d"  # of x64/d3d9.dll
+DXVK_DIR = ROOT / "build_support" / "deps" / f"dxvk-{DXVK_VERSION}"
+
 JOLT_DIR = ROOT / "thirdparty" / "vphysics-jolt"
 JOLT_REPO = "https://github.com/misyltoad/VPhysics-Jolt"
 JOLT_COMMIT = "4c9016b0426ec5272e7b7b5e16ec7977bae22a9d"
@@ -385,6 +393,34 @@ def ensure_zlib():
                                "--depth", "1", "--branch", ZLIB_TAG, ZLIB_REPO, str(ZLIB_DIR)])
     BUNDLED_ZLIB = True
     BASE_INCLUDES.append(str(ZLIB_DIR))
+
+
+def ensure_dxvk():
+    """Windows: fetch DXVK's release tarball (pinned version and hash) and keep its x64/d3d9.dll."""
+    if PLATFORM != "windows" or os.environ.get("P2_NO_DXVK"):
+        return None
+    dll = DXVK_DIR / "x64" / "d3d9.dll"
+    if not dll.exists():
+        import io, tarfile, urllib.request
+        print(f"Fetching DXVK {DXVK_VERSION} (Vulkan renderer, -vulkan) from {DXVK_URL} ...")
+        try:
+            data = urllib.request.urlopen(DXVK_URL, timeout=120).read()
+        except OSError as e:
+            print(f"  [WARN] DXVK download failed ({e}); the -vulkan renderer won't be available")
+            return None
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+            member = next((m for m in tf.getmembers() if m.name.endswith("/x64/d3d9.dll")), None)
+            if member is None:
+                print("  [WARN] DXVK tarball has no x64/d3d9.dll")
+                return None
+            dll_bytes = tf.extractfile(member).read()
+        digest = hashlib.sha256(dll_bytes).hexdigest()
+        if digest != DXVK_SHA256:
+            print(f"  [WARN] DXVK x64/d3d9.dll hash mismatch ({digest}); not using it")
+            return None
+        dll.parent.mkdir(parents=True, exist_ok=True)
+        dll.write_bytes(dll_bytes)
+    return dll
 
 
 def eval_vpc_cond(expr: str, conds: dict) -> bool:
@@ -1295,6 +1331,10 @@ def main():
         else:
             for d in (BIN_DIR, PORTAL2_BIN_DIR):
                 shutil.copy2(src, d / src.name)
+        dxvk = ensure_dxvk()
+        if dxvk is not None:
+            (BIN_DIR / "dxvk").mkdir(exist_ok=True)
+            shutil.copy2(dxvk, BIN_DIR / "dxvk" / "d3d9.dll")
 
     target_list = ([t for t, c in targets.items() if PLATFORM in c.get("platforms", [PLATFORM])]
                    if "all" in args.targets else args.targets)
