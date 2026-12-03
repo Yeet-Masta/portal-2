@@ -1259,6 +1259,41 @@ CEG_NOINLINE void MainMenu::ApplySchemeSettings( IScheme *pScheme )
 			}
 		}
 
+		// Close the gaps the hidden buttons leave: move each remaining button in the
+		// BtnPlaySolo column up by the pitch of the hidden buttons above it. allButtons
+		// still holds their original positions (sorted by Y). Re-running this is a no-op,
+		// since hidden buttons are no longer collected.
+		vgui::Panel *pColumn = FindChildByName( "BtnPlaySolo" );
+		if ( pColumn )
+		{
+			int nColumnX, nColumnY;
+			pColumn->GetPos( nColumnX, nColumnY );
+			int nShift = 0;
+			for ( int i = 0; i < allButtons.Count(); ++i )
+			{
+				int x, y;
+				allButtons[i]->GetPos( x, y );
+				if ( x != nColumnX )
+					continue;
+				if ( !allButtons[i]->IsVisible() )
+				{
+					for ( int j = i + 1; j < allButtons.Count(); ++j )
+					{
+						int nx, ny;
+						allButtons[j]->GetPos( nx, ny );
+						if ( nx == nColumnX )
+						{
+							nShift += ny - y;
+							break;
+						}
+					}
+					continue;
+				}
+				if ( nShift )
+					allButtons[i]->SetPos( x, y - nShift );
+			}
+		}
+
 		// Relink keyboard/gamepad navigation across the hidden buttons
 		vgui::Panel *pSolo = FindChildByName( "BtnPlaySolo" );
 		vgui::Panel *pOptions = FindChildByName( "BtnOptions" );
