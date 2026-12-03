@@ -455,8 +455,12 @@ private:
 
 		KeyValues *kv = new KeyValues( "lang" );
 		KeyValues::AutoDelete autoDelete( kv );
-		if ( !kv->LoadFromBuffer( path, (const char *)text.Base() ) )
-			return false;
+		// Token files use C escapes (\n, \", \\) like Valve's own parser expects.
+		kv->UsesEscapeSequences( true );
+		// Keep whatever parsed even if the file is malformed: retail
+		// portal2_dlc2/resource/basemodui_english.txt lacks its final '}', which
+		// Valve's lenient parser accepts but KeyValues reports as an error.
+		kv->LoadFromBuffer( path, (const char *)text.Base() );
 
 		KeyValues *tokens = kv->FindKey( "Tokens" );
 		if ( !tokens )

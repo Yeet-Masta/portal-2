@@ -59,15 +59,64 @@ All 53 Windows targets build and link. The fixes so far, each found by running o
 8. VTF header: GCC under `#pragma pack(1)` drops `VectorAligned`'s alignment, so MinGW now uses the
    explicitly padded (POSIX) layout (`VTF_HEADER_EXPLICIT_PADDING` in `public/vtf/vtf.h`).
 9. `CPortalLeaderboardManager` dtor null-guards `m_pKVChallengeMapNames`.
+10. The silent shutdown: `server.dll`'s `DllMain` (`game/server/h_export.cpp`) returned FALSE because
+    of a 32-bit `sizeof(inputfunc_t) == sizeof(int)` check, so `LoadLibrary` failed with
+    `ERROR_DLL_INIT_FAILED` (1114) and `CModAppSystemGroup::Create` → `ServerDLL_Load` failed.
+11. `CPropFadeUIPanel` (`engine/perfuipanel.cpp`) read past its 3-entry label array (loop bound
+    `PERF_TOOL_COUNT`).
+12. **Null `this`:** Valve code tests `if ( !this )` (`KeyValues::FindKey`) and calls
+    `p->deleteThis()` on NULL, which MSVC tolerates. GCC 6+/clang assume `this != NULL` and delete
+    those checks, so build.py now passes `-fno-delete-null-pointer-checks` everywhere. (One call site,
+    `LoadHudTextures` in `game/client/hud.cpp`, was also null-guarded before this was found.)
 
-**Current blocker:** startup gets through the renderer (D3D9 device, textures, sound scripts), then the
-engine **shuts down cleanly without a visible error** (`CAppSystemGroup::OnShutdown` →
-`CModAppSystemGroup::Destroy` → `ClientDLL_Unload`). The client's game systems never ran `Init()`.
-So either `CEngine::Load` / `Host_Init` failed, or the main loop quit immediately (see
-`CModAppSystemGroup::Main` in `engine/sys_dll2.cpp`). The reason is almost certainly a `Msg()` in
-`console.log`, which the user hasn't captured yet. **Start here:** run the debug script and read
-`console.log`. If it's empty or cut short, add `Warning()`s (they reach gdb) along the
-`eng->Load` → `Host_Init` → `ClientDLL_Init` path until you find the failing step.
+Debugging tip: gdb file:line breakpoints on a function's failure `return false;` lines find a silent
+failure fast (`break sys_dll2.cpp:2135` with `set breakpoint pending on`, then `bt`). To see why a DLL
+won't load, `LoadLibraryW` it from a child PowerShell and read `GetLastWin32Error()`.
+
+13. VScript member-function bindings (`public/vscript/vscript_templates.h`): MinGW took the MSVC
+    member-pointer branch (MinGW defines `MSVC`), found no MSVC layout for GCC's 16-byte Itanium
+    member pointer and stored NULL, so the first script call into e.g. `CBaseEntity::GetScriptScope`
+    jumped to 0. The Itanium (`POSIX`) path is now used for `COMPILER_GCC` too.
+14. `Hunk_AllocNameAlignedClear_` (`engine/modelloader.cpp`) aligned with `( unsigned long )pMem`,
+    which is 32-bit on Windows: crash in `Mod_LoadFaces` whenever the hunk sat above 4 GB
+    (under gdb it was often below, so it looked intermittent). Uses `uintp` now.
+
+15. **No sound** ("File is missing from disk/repository" for every .wav): `FileNameHandle_t` is a
+    `void *` but `CUtlFilenameSymbolTable` built it from a 4-byte `{path, file}` struct, so its top
+    half was stack garbage and equal names gave unequal handles (audio source cache lookups all
+    missed). `FileNameHandleInternal_t` is padded to pointer size (`public/tier1/utlsymbol.h`).
+    Affects every 64-bit build, Linux included.
+16. Paint gel never rendered (`Didn't find particle function render_blobs`): build.py ignored
+    unquoted `$Macro` values, so particles.vpc's `USE_BLOBULATOR` was dropped. Fixed in `parse_vpc`.
+17. `stdshader_dbg` is built now (`DebugLuxels`, `mat_luxels`, ...).
+18. Plain `.ttf` custom fonts register (retail lists `resource/linux_fonts/*.ttf`); `[$DECK]` is a
+    known-false KeyValues conditional.
+19. Save/restore: `FIELD_FUNCTION` is two pointers wide under any GCC (`public/datamap.h`), and
+    `PhysBlockHeader_t::pWorldObject` is saved as `FIELD_INTEGER64` on 64-bit. Saving printed
+    "Field m_pfnMoveDone is using the wrong FIELD_ type!".
+20. Raw mouse input (`m_rawinput 1`) was dead: the `WM_INPUT` handler read into a fixed 40-byte
+    buffer, the 32-bit `sizeof(RAWINPUT)`. It now asks `GetRawInputData` for the size first
+    (`inputsystem/inputsystem.cpp`). This also fixed laptop trackpad mouselook.
+21. Smaller fixes: unsupported main-menu buttons no longer leave a gap, localization files with
+    escape sequences or a missing closing brace still load, `load_recent_checkpoint` is handled,
+    and the launcher declares DPI awareness.
+
+**Where it is now:** main menu, save and load, and these maps load and run without a crash:
+`sp_a1_intro1`, `sp_a1_intro3`, `sp_a2_laser_intro`, `sp_a2_bridge_intro`, `sp_a3_jump_intro`
+(gel). The user has played it by hand, mouse and trackpad. Next: a long play session.
+`prop_weighted_cube ... has no model name!` is retail behaviour (the cube precaches before
+`SetCubeType()` picks its model).
+
+Testing tips:
+- `build.py` relinks every DLL each run. While the game runs (e.g. the user is playing), its DLLs
+  are locked: build only the targets you changed, after renaming the locked DLL aside
+  (`Rename-Item server.dll server.dll.old` works on a loaded DLL).
+- To see the game, capture its window with `PrintWindow(hwnd, hdc, 3)` (client area + DirectX
+  content); a desktop screenshot shows whatever window is on top.
+- `+developer 1` shows `DevWarning`s (e.g. audio cache misses) in the gdb log.
+
+When the game only crashes *without* gdb, start it normally and attach after a few seconds
+(`gdb -batch -p <pid> -ex continue -ex bt`): address-space layout differs under `gdb run`.
 
 Harmless warnings you'll see every run:
 - `Can't find steam.dll`: Steam is off (`NO_STEAM`).

@@ -28,11 +28,15 @@ HMODULE win32DLLHandle;
 BOOL WINAPI DllMain( HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved )
 {
 	// ensure data sizes are stable
+	// (32-bit only: on 64-bit a member function pointer is 8 bytes on MSVC and 16 on GCC,
+	// never sizeof(int), so this made LoadLibrary fail with ERROR_DLL_INIT_FAILED)
+#if !defined( PLATFORM_64BITS )
 	if ( sizeof(inputfunc_t) != sizeof(int) )
 	{
 		Assert( sizeof(inputfunc_t) == sizeof(int) );
 		return FALSE;
 	}
+#endif
 
 	if ( fdwReason == DLL_PROCESS_ATTACH )
     {

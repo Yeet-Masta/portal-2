@@ -106,6 +106,19 @@ static char *GetBaseDir( const char *pszBuffer )
 
 int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow )
 {
+	// Declare DPI awareness before any window exists. A DPI-unaware process gets
+	// virtualized (scaled) cursor coordinates: at 200% display scaling, mouselook's
+	// GetCursorPos/SetCursorPos recentering rounds small moves (a laptop trackpad's
+	// 1-2 pixels per frame) to zero, so the camera doesn't turn. Looked up at run
+	// time: SetProcessDPIAware is Vista+.
+	{
+		typedef BOOL ( WINAPI *SetProcessDPIAware_t )( void );
+		HMODULE hUser32 = GetModuleHandleA( "user32.dll" );
+		SetProcessDPIAware_t pfnSetProcessDPIAware = hUser32 ? (SetProcessDPIAware_t)GetProcAddress( hUser32, "SetProcessDPIAware" ) : NULL;
+		if ( pfnSetProcessDPIAware )
+			pfnSetProcessDPIAware();
+	}
+
 	// Must add 'bin' to the path....
 	char* pPath = getenv("PATH");
 

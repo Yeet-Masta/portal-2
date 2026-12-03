@@ -116,6 +116,12 @@ void UnlinkFromParent( CBaseEntity *pRemove )
 		if( pObject )
 		{
 			pObject->SetPosition( vecAbsOrigin, angAbsRotation, true );
+			if ( pObject->IsMoveable() )
+			{
+				AngularImpulse angZero = vec3_origin;
+				pObject->SetVelocityInstantaneous( &vecAbsVelocity, &angZero );
+				pObject->Wake();
+			}
 		}
 
 //		pRemove->SetLocalAngularVelocity(vecAbsAngVelocity);

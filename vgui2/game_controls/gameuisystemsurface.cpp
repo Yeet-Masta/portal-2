@@ -243,8 +243,17 @@ bool CGameUISystemSurface::AddCustomFontFile( const char *fontFileName )
 
 	if ( !ValveFont::DecodeFont( buf ) )
 	{
-		Msg( "Failed to parse custom font file '%s'\n", fontFileName );
-		return false;
+		// Not a .vfont: accept a plain TrueType/OpenType file as is (retail lists
+		// resource/linux_fonts/*.ttf here). DecodeFont leaves the buffer untouched on failure.
+		const unsigned char *pHdr = ( const unsigned char * )buf.Base();
+		bool bPlainFont = buf.TellPut() > 4 &&
+			( !memcmp( pHdr, "\x00\x01\x00\x00", 4 ) || !memcmp( pHdr, "OTTO", 4 ) ||
+			  !memcmp( pHdr, "true", 4 ) || !memcmp( pHdr, "ttcf", 4 ) );
+		if ( !bPlainFont )
+		{
+			Msg( "Failed to parse custom font file '%s'\n", fontFileName );
+			return false;
+		}
 	}
 
 	DWORD dwNumFontsRegistered = 0;

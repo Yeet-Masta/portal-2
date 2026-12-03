@@ -75,7 +75,7 @@ FUNC_GENERATE_ALL( DEFINE_CONST_MEMBER_FUNC_TYPE_DEDUCER );
 template <typename FUNCPTR_TYPE>
 inline ScriptFunctionBindingStorageType_t ScriptConvertFreeFuncPtrToVoid( FUNCPTR_TYPE pFunc )
 {
-#if defined(_PS3) || defined(POSIX)
+#if defined(_PS3) || defined(POSIX) || defined(COMPILER_GCC)
 	COMPILE_TIME_ASSERT( sizeof( FUNCPTR_TYPE ) == 2 * sizeof(void*) || sizeof( FUNCPTR_TYPE ) == sizeof(void*) );
 	
 	if ( sizeof( FUNCPTR_TYPE ) == sizeof(void*) )
@@ -129,7 +129,7 @@ inline ScriptFunctionBindingStorageType_t ScriptConvertFreeFuncPtrToVoid( FUNCPT
 template <typename FUNCPTR_TYPE>
 inline FUNCPTR_TYPE ScriptConvertFreeFuncPtrFromVoid( ScriptFunctionBindingStorageType_t p )
 {
-#if defined(_PS3) || defined(POSIX)
+#if defined(_PS3) || defined(POSIX) || defined(COMPILER_GCC)
 	COMPILE_TIME_ASSERT( sizeof( FUNCPTR_TYPE ) == 2 * sizeof(void*) || sizeof( FUNCPTR_TYPE ) == sizeof(void*) );
 
 	if ( sizeof( FUNCPTR_TYPE ) == sizeof(void*) )
@@ -181,7 +181,7 @@ inline FUNCPTR_TYPE ScriptConvertFreeFuncPtrFromVoid( ScriptFunctionBindingStora
 template <typename FUNCPTR_TYPE>
 inline ScriptFunctionBindingStorageType_t ScriptConvertFuncPtrToVoid( FUNCPTR_TYPE pFunc )
 {
-#if defined(_PS3) || defined(POSIX)
+#if defined(_PS3) || defined(POSIX) || defined(COMPILER_GCC)
 	return ScriptConvertFreeFuncPtrToVoid<FUNCPTR_TYPE>( pFunc );
 #else
 
@@ -314,7 +314,7 @@ inline ScriptFunctionBindingStorageType_t ScriptConvertFuncPtrToVoid( FUNCPTR_TY
 template <typename FUNCPTR_TYPE>
 inline FUNCPTR_TYPE ScriptConvertFuncPtrFromVoid( ScriptFunctionBindingStorageType_t p )
 {
-#if defined(_PS3) || defined(POSIX)
+#if defined(_PS3) || defined(POSIX) || defined(COMPILER_GCC)
 	return ScriptConvertFreeFuncPtrFromVoid<FUNCPTR_TYPE>( p );
 #else
 

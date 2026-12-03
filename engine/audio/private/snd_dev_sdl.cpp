@@ -365,7 +365,11 @@ void CAudioDeviceSDLAudio::AudioCallback(Uint8 *stream, int len)
 
 #if defined( BINK_VIDEO ) && defined( LINUX )
 
-	if ( DeviceChannels() <= 2 )
+	if ( !g_pBIK )
+	{
+		// valve_avi (movie playback) isn't loaded: nothing to mix in.
+	}
+	else if ( DeviceChannels() <= 2 )
 	{
 		// Mix in Bink movie audio if that stuff is playing.
 		g_pBIK->SDLMixerAudioCallback( stream_orig, totalWriteable );

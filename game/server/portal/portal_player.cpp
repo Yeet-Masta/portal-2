@@ -3024,6 +3024,7 @@ bool CPortal_Player::ClientCommand( const CCommand &args )
 		{
 			RespawnPlayer();
 		}
+		return true;
 	}
 	else if ( FStrEq( pcmd, "pre_go_to_hub" ) )
 	{

@@ -1,52 +1,87 @@
-# Portal 2 — Native Apple Silicon (ARM64) macOS Slopport
+# Portal 2: Native 64-bit Windows and Linux Port
 
 > [!CAUTION]
 > **AI SLOP WARNING**
-> This port was vibe-coded / agent-ported at breakneck speed from the leaked 32-bit Portal 2 source tree to **native 64-bit ARM64 macOS (Apple Silicon)** with zero regard for upstream cleanliness. Expect cursed 64-bit casts, duct-taped stubs, `#if 0` crimes, and "it compiles and runs so ship it" energy. Do **not** use this as a reference for clean C++ engineering.
+> This port was agent-ported at speed from the leaked 32-bit Portal 2 source tree to **native 64-bit x86_64 Windows and Linux**. Expect odd 64-bit casts, stubs and "it compiles and runs, ship it" code. Do **not** use it as a reference for clean C++.
 
-## What Actually Works
+You need your own retail copy of Portal 2 (Steam) for the game assets. This repository holds only code.
 
-Surprisingly, a lot of the game is genuinely playable natively on Apple Silicon (no Rosetta, no Wine, no Crossover):
+## Status
 
-- **Native ARM64 macOS binaries** (`portal2_osx`, `engine.dylib`, `client.dylib`, `server.dylib`, `materialsystem.dylib`, `stdshader_dx9.dylib`, `scenefilecache.dylib`, etc.) built via [build_macos.py](build_macos.py).
-- **Real 64-bit Physics via [VPhysics-Jolt](https://github.com/misyltoad/VPhysics-Jolt) (`JoltPhysics`)** replacing the missing 32-bit Havok `vphysics`:
-  - Cubes, gravity, picking up/dropping cubes (`E`), on-demand cube droppers
-  - Floor buttons, pedestal buttons, triggers, elevators & level transitions
-  - Walking/shooting through portals
-- **Choreographed scenes (`scenes.image`)** fixed for 64-bit (`CRC32_t` stride bug), so dialogue, subtitles, and scripted sequences (Wheatley, GLaDOS wakeup, etc.) actually play.
-- **Native 2560x1600 Retina fullscreen** support + FPS counter (`cl_showfps 2`).
-- **Chapter 1** Maybe more works? its mostly testing that needs to be done for the rest of the game.
+| Platform | Builds | Runs |
+| --- | --- | --- |
+| **Windows x64** (native Direct3D 9, MinGW-w64) | Yes, all targets | Yes: main menu, chapter 1 played through, sound, Bink videos |
+| **Linux x86_64** (OpenGL via togl, SDL2, clang) | Yes, all targets | Not yet tested with game assets |
+| macOS ARM64 (forked from [siemvk/portal-2-modern-Macos](https://github.com/siemvk/portal-2-modern-Macos)) | Legacy, no longer the focus | See the upstream fork |
 
-## Known Limitations / Quirks
+## What Works
 
-- **No Bink video** (`g_pBIK` is `NULL`-guarded; elevator/background `.bik` screens don't play video).
-- **No Steam / Co-op / Puzzle Maker** (`-UPORTAL2_PUZZLEMAKER`, `NO_STEAM`).
-- **Must pass `-glmdisablemtgl`** on Apple Silicon macOS to avoid random `GLEngine` MTGL startup heap-corruption crashes (already handled in the launch scripts).
+- **Native 64-bit binaries**: no Wine, no 32-bit runtime.
+- **Physics via [VPhysics-Jolt](https://github.com/misyltoad/VPhysics-Jolt)**, which replaces the missing 32-bit Havok `vphysics`: cubes, buttons, droppers, elevators and portals.
+- **Choreographed scenes and VScript**: Wheatley and GLaDOS dialogue and scripted sequences, with 64-bit Squirrel fixes.
+- **Bink videos** decoded through FFmpeg (`avi/bik_ffmpeg.cpp`), with audio.
+- **Sound**: DirectSound/WASAPI on Windows, SDL on Linux, MP3 via dr_mp3.
+- **Optional Vulkan renderer through [DXVK](https://github.com/doitsujin/dxvk)**:
+  - On Windows it loads DXVK's `d3d9.dll`. This path is tested.
+  - On Linux togl forwards to DXVK-native. This path has not run yet.
+
+## Known Limitations
+
+- **No Steam**: no co-op over Steam, no workshop, no achievements. LAN and offline only.
+- **No Puzzle Maker**.
+- Levels after chapter 1 need more testing. Please report bugs.
 
 ## Building
 
-Requires Xcode Command Line Tools + Homebrew (`sdl2`, `freetype`, `fontconfig`, `jpeg-turbo`, `libpng`), a local copy of Portal 2's retail game assets (`portal2/`), and `VPhysics-Jolt` cloned into `thirdparty/vphysics-jolt`.
+### Windows
+
+Install [MSYS2](https://www.msys2.org/). In its **MINGW64** shell, run:
 
 ```bash
-# Build all targets (default: -O1 -g for fast incremental builds)
-python3 build_macos.py all
-
-# Build specific targets
-python3 build_macos.py server client engine vphysics
-
-# Clean/force rebuild everything
-python3 build_macos.py -f all
+pacman -S --needed mingw-w64-x86_64-toolchain mingw-w64-x86_64-python git
+python build.py all
 ```
+
+Any x86_64 MinGW-w64 toolchain on `PATH` also works, for example w64devkit.
+
+Output: `build_windows/game/` (`portal2.exe`, `bin/*.dll`, `portal2/bin/*.dll`).
+
+### Linux (Ubuntu/Debian)
+
+```bash
+sudo apt install clang libsdl2-dev libfreetype-dev libfontconfig-dev libjpeg-turbo8-dev \
+                 libcurl4-openssl-dev libbz2-dev uuid-dev zlib1g-dev \
+                 libavformat-dev libavcodec-dev libswscale-dev libswresample-dev libavutil-dev
+sudo apt install meson ninja-build glslang-tools   # optional Vulkan renderer
+python3 build.py --platform linux all
+```
+
+Output: `build_linux/game/` (`portal2_linux`, `bin/*.so`, `portal2/bin/*.so`).
+
+Build from a Linux clone, not from a copy of a Windows checkout.
 
 ## Running
 
-```bash
-# Interactive level selector (with human-readable chapter/chamber names + windowed/full-res choice)
-./start-test.sh
+Link your retail Portal 2 content next to the built game. **Never copy the retail `bin/` folders**: they are 32-bit and would replace the 64-bit builds.
 
-# Launch a specific map directly
-./start-test.sh sp_a1_wakeup
+**Windows**:
 
-# Launch full-res 2560x1600 fullscreen with uncapped FPS counter
-./start-fullres.sh sp_a1_intro5
+```powershell
+powershell -ExecutionPolicy Bypass -File build_support\link_retail_windows.ps1
+cd build_windows\game
+.\portal2.exe -game portal2 -novid -windowed -w 1280 -h 720
 ```
+
+**Linux**: see "Running With Retail Assets" in [AGENTS.md](AGENTS.md) for the symlink commands. Then run:
+
+```bash
+cd build_linux/game
+./portal2_linux -game portal2 -novid -windowed -w 1280 -h 720
+```
+
+**Vulkan**: add `-vulkan` to the command line, or put `vulkan` on the first line of `portal2/cfg/renderer.txt`.
+
+## More
+
+- [AGENTS.md](AGENTS.md): port internals, invariants and gotchas.
+- [HANDOFF_WINDOWS.md](HANDOFF_WINDOWS.md): Windows status and debugging.

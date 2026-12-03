@@ -14,6 +14,8 @@ The "Critical Port Invariants" from AGENTS.md are carried over here:
   * VPhysics-Jolt is cloned at a pinned commit and patched from
     thirdparty/patches/vphysics-jolt-portal2.patch, built with -std=gnu++17 + GAME_PORTAL2.
   * No Bink / Miles: vaudio_miles is the dr_mp3 replacement.
+  * Linux: togl is built with DXVK_BRIDGE (optional Vulkan renderer, `-vulkan`); the
+    `dxvk` target builds DXVK-native's libdxvk_d3d9.so with meson/ninja.
 """
 
 import argparse
@@ -49,10 +51,47 @@ ZLIB_SOURCES = ["adler32", "compress", "crc32", "deflate", "gzclose", "gzlib", "
                 "infback", "inffast", "inflate", "inftrees", "trees", "uncompr", "zutil"]
 BUNDLED_ZLIB = False
 
+# Optional Vulkan renderer on Windows: DXVK's prebuilt d3d9.dll, copied to
+# bin/dxvk/d3d9.dll and loaded by shaderapidx9 when the game runs with -vulkan.
+# Set P2_NO_DXVK=1 to skip the download.
+DXVK_VERSION = "3.2"
+DXVK_URL = f"https://github.com/doitsujin/dxvk/releases/download/v{DXVK_VERSION}/dxvk-{DXVK_VERSION}.tar.gz"
+DXVK_SHA256 = "d96bbb820d63b6a6eda58631136f16165776b2d2d6271da3f519825b27130b9d"  # of x64/d3d9.dll
+DXVK_DIR = ROOT / "build_support" / "deps" / f"dxvk-{DXVK_VERSION}"
+
+# Bink videos play through FFmpeg (avi/bik_ffmpeg.cpp in valve_avi). Linux links the
+# system FFmpeg; Windows builds a small static LGPL FFmpeg (Bink decoders only).
+FFMPEG_REPO = "https://github.com/FFmpeg/FFmpeg"
+FFMPEG_TAG = "n7.1"
+FFMPEG_SRC = ROOT / "build_support" / "deps" / "ffmpeg-src"
+FFMPEG_BUILD = ROOT / "build_support" / "deps" / "ffmpeg-build"
+FFMPEG_PREFIX = ROOT / "build_support" / "deps" / "ffmpeg"
+FFMPEG_LIBS = ["avformat", "avcodec", "swscale", "swresample", "avutil"]
+FFMPEG_CONFIGURE = [
+    "--enable-static", "--disable-shared", "--disable-programs", "--disable-doc", "--disable-network",
+    "--disable-autodetect", "--disable-debug", "--disable-x86asm", "--disable-everything",
+    "--disable-avdevice", "--disable-avfilter", "--disable-postproc",
+    "--enable-avformat", "--enable-avcodec", "--enable-swscale", "--enable-swresample",
+    "--enable-decoder=bink,binkaudio_rdft,binkaudio_dct", "--enable-demuxer=bink", "--enable-protocol=file",
+]
+
 JOLT_DIR = ROOT / "thirdparty" / "vphysics-jolt"
 JOLT_REPO = "https://github.com/misyltoad/VPhysics-Jolt"
 JOLT_COMMIT = "4c9016b0426ec5272e7b7b5e16ec7977bae22a9d"
 JOLT_PATCH = ROOT / "thirdparty" / "patches" / "vphysics-jolt-portal2.patch"
+
+# DXVK-native (Linux): optional Vulkan renderer. togl's DXVK_BRIDGE (togl/linuxwin/dxvk_bridge.cpp)
+# compiles against DXVK's d3d9 headers and dlopens bin/libdxvk_d3d9.so when run with -vulkan.
+DXVK_SRC_DIR = ROOT / "thirdparty" / "dxvk"
+DXVK_REPO = "https://github.com/doitsujin/dxvk"
+DXVK_TAG = "v3.2"
+DXVK_MESON_OPTS = [
+    "--buildtype=release", "-Dbuild_id=false",
+    "-Denable_d3d9=true", "-Denable_d3d8=false", "-Denable_d3d10=false",
+    "-Denable_d3d11=false", "-Denable_dxgi=false",
+    # togl passes an SDL_Window* as the HWND: the SDL2 WSI is required.
+    "-Dnative_sdl2=enabled", "-Dnative_sdl3=disabled", "-Dnative_glfw=disabled",
+]
 
 # ---------------------------------------------------------------------------
 # Platform tables. PLATFORM is selected in main(); everything below reads the
@@ -85,6 +124,9 @@ PLATFORMS = {
             "USE_SDL", "DX_TO_GL_ABSTRACTION", "GL_GLEXT_PROTOTYPES",
             "NDEBUG", "_DLL_EXT=.so", "NO_CEG", "PORTAL2", "USE_POSIX_MMAP",
             "_FILE_OFFSET_BITS=64",
+            # togl can forward D3D9 to DXVK-native (Vulkan) with -vulkan; OpenGL stays the default.
+            # Global, because it changes the layout of togl's IUnknown (dxabstract.h).
+            "DXVK_BRIDGE",
         ],
         "includes": ["/usr/include/SDL2", "/usr/include/freetype2"],
         "libdirs": [],
@@ -142,6 +184,10 @@ CC = CXX = AR = None
 
 WARN_FLAGS = [
     "-fno-strict-aliasing",
+    # Valve code tests `if ( !this )` (KeyValues::FindKey, ...) and relies on `delete this`
+    # with a NULL this being a no-op, as MSVC does. GCC 6+ and clang assume this != NULL and
+    # delete those checks; this flag keeps them.
+    "-fno-delete-null-pointer-checks",
     "-Wno-deprecated-declarations", "-Wno-switch", "-Wno-unused-value",
     "-Wno-format-security", "-Wno-format", "-Wno-parentheses",
     "-Wno-unknown-pragmas", "-Wno-char-subscripts", "-Wno-sign-compare",
@@ -343,6 +389,48 @@ def ensure_jolt():
         git_apply(JOLT_DIR, JOLT_PATCH)
 
 
+def ensure_dxvk_source():
+    """Shallow-clone DXVK at the pinned tag (with submodules): its native d3d9 headers are
+    needed to compile togl's DXVK bridge, and its sources to build libdxvk_d3d9.so."""
+    if PLATFORM != "linux":
+        return
+    if not (DXVK_SRC_DIR / "include" / "native" / "directx" / "d3d9.h").exists():
+        print(f"Cloning DXVK {DXVK_TAG} into {DXVK_SRC_DIR} ...")
+        if DXVK_SRC_DIR.exists():
+            shutil.rmtree(DXVK_SRC_DIR)
+        subprocess.check_call(["git", "-c", "core.autocrlf=false", "clone", "--depth", "1", "--branch", DXVK_TAG,
+                               "--recurse-submodules", "--shallow-submodules", DXVK_REPO, str(DXVK_SRC_DIR)])
+
+
+def dxvk_tools_missing():
+    return [t for t in ("meson", "ninja") if not shutil.which(t)] + \
+           ([] if (shutil.which("glslang") or shutil.which("glslangValidator")) else ["glslang (glslang-tools)"])
+
+
+def build_dxvk(name: str, cfg: dict, force: bool = False):
+    """Build DXVK-native's d3d9 with meson/ninja and install it as bin/libdxvk_d3d9.so."""
+    print(f"\n=== Building target: {name} (meson) [{PLATFORM}] ===")
+    missing = dxvk_tools_missing()
+    if missing:
+        print(f"  [ERROR] {name} needs: {', '.join(missing)} (apt install meson ninja-build glslang-tools)")
+        return False
+    bdir = BUILD_DIR / "dxvk"
+    if force and bdir.exists():
+        shutil.rmtree(bdir)
+    if not (bdir / "build.ninja").exists():
+        subprocess.check_call(["meson", "setup", str(bdir), str(DXVK_SRC_DIR)] + DXVK_MESON_OPTS)
+    if subprocess.run(["ninja", "-C", str(bdir)]).returncode != 0:
+        return False
+    libs = sorted(p for p in (bdir / "src" / "d3d9").glob("libdxvk_d3d9.so*") if not p.is_symlink())
+    if not libs:
+        print(f"  [ERROR] libdxvk_d3d9.so not found under {bdir / 'src' / 'd3d9'}")
+        return False
+    out = Path(cfg["output"])
+    shutil.copy2(libs[0], out)
+    print(f"  [OK] {libs[0].name} -> {out}")
+    return True
+
+
 _dir_listing_cache = {}
 
 
@@ -394,6 +482,70 @@ def ensure_zlib():
                                "--depth", "1", "--branch", ZLIB_TAG, ZLIB_REPO, str(ZLIB_DIR)])
     BUNDLED_ZLIB = True
     BASE_INCLUDES.append(str(ZLIB_DIR))
+
+
+def ensure_dxvk():
+    """Windows: fetch DXVK's release tarball (pinned version and hash) and keep its x64/d3d9.dll."""
+    if PLATFORM != "windows" or os.environ.get("P2_NO_DXVK"):
+        return None
+    dll = DXVK_DIR / "x64" / "d3d9.dll"
+    if not dll.exists():
+        import io, tarfile, urllib.request
+        print(f"Fetching DXVK {DXVK_VERSION} (Vulkan renderer, -vulkan) from {DXVK_URL} ...")
+        try:
+            data = urllib.request.urlopen(DXVK_URL, timeout=120).read()
+        except OSError as e:
+            print(f"  [WARN] DXVK download failed ({e}); the -vulkan renderer won't be available")
+            return None
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+            member = next((m for m in tf.getmembers() if m.name.endswith("/x64/d3d9.dll")), None)
+            if member is None:
+                print("  [WARN] DXVK tarball has no x64/d3d9.dll")
+                return None
+            dll_bytes = tf.extractfile(member).read()
+        digest = hashlib.sha256(dll_bytes).hexdigest()
+        if digest != DXVK_SHA256:
+            print(f"  [WARN] DXVK x64/d3d9.dll hash mismatch ({digest}); not using it")
+            return None
+        dll.parent.mkdir(parents=True, exist_ok=True)
+        dll.write_bytes(dll_bytes)
+    return dll
+
+
+def short_path(p: Path) -> str:
+    """Windows: 8.3 path without spaces (FFmpeg's configure rejects paths with spaces)."""
+    if not HOST_WINDOWS:
+        return str(p)
+    import ctypes
+    buf = ctypes.create_unicode_buffer(1024)
+    n = ctypes.windll.kernel32.GetShortPathNameW(str(p), buf, len(buf))
+    return (buf.value if n else str(p)).replace("\\", "/")
+
+
+def ensure_ffmpeg():
+    """Windows: fetch FFmpeg (pinned tag) and build a static Bink-only FFmpeg into build_support/deps/ffmpeg."""
+    if PLATFORM != "windows":
+        return
+    if (FFMPEG_PREFIX / "lib" / "libavcodec.a").exists():
+        return
+    if not (FFMPEG_SRC / "configure").exists():
+        print(f"Fetching FFmpeg {FFMPEG_TAG} (Bink video playback) into {FFMPEG_SRC} ...")
+        FFMPEG_SRC.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.check_call(["git", "-c", "core.autocrlf=false", "-c", "advice.detachedHead=false", "clone",
+                               "--depth", "1", "--branch", FFMPEG_TAG, FFMPEG_REPO, str(FFMPEG_SRC)])
+    FFMPEG_BUILD.mkdir(parents=True, exist_ok=True)
+    FFMPEG_PREFIX.mkdir(parents=True, exist_ok=True)
+    if HOST_WINDOWS:
+        toolchain = ["--target-os=mingw32", "--arch=x86_64", "--cc=gcc"]
+    else:
+        toolchain = ["--target-os=mingw32", "--arch=x86_64", "--enable-cross-compile",
+                     "--cross-prefix=x86_64-w64-mingw32-"]
+    print("Building a static Bink-only FFmpeg (one-time, a few minutes) ...")
+    build_dir = short_path(FFMPEG_BUILD)
+    subprocess.check_call(["sh", short_path(FFMPEG_SRC) + "/configure", "--prefix=" + short_path(FFMPEG_PREFIX)]
+                          + toolchain + FFMPEG_CONFIGURE, cwd=build_dir)
+    subprocess.check_call(["make", f"-j{os.cpu_count() or 4}"], cwd=build_dir)
+    subprocess.check_call(["make", "install"], cwd=build_dir)
 
 
 def eval_vpc_cond(expr: str, conds: dict) -> bool:
@@ -577,9 +729,10 @@ def parse_vpc(vpc_path: Path, extra_conds=None):
                 continue
 
             # $Macro
-            m = re.match(r'^\$Macro\s+([A-Za-z0-9_]+)\s+"([^"]*)"', s_no_cond, re.I)
+            # (values may be unquoted: particles.vpc has `$Macro EXTRADEFINES USE_BLOBULATOR`)
+            m = re.match(r'^\$Macro\s+([A-Za-z0-9_]+)\s+(?:"([^"]*)"|([^\s"]+))', s_no_cond, re.I)
             if m:
-                k, v = m.group(1), m.group(2)
+                k, v = m.group(1), m.group(2) if m.group(2) is not None else m.group(3)
                 if k == "SRCDIR":
                     macros[k] = str((cur_dir / v.replace("\\", "/")).resolve())
                 else:
@@ -755,6 +908,8 @@ def _lib_candidates(lib: str):
 
 def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
     cfg = merge_platform_cfg(cfg)
+    if cfg["type"] == "meson":
+        return build_dxvk(name, cfg, force)
     print(f"\n=== Building target: {name} ({cfg['type']}) [{PLATFORM}] ===")
     vpc_data = {"files": [], "defines": [], "includes": [], "libs": [], "sys_libs": [], "frameworks": []}
     if cfg.get("vpc"):
@@ -1005,10 +1160,17 @@ def make_targets():
                  "no_memoverride": True, "defines": ["SOURCE_NO_MINMAX_MACROS"], "cflags": ["-w"],
                  "extra_files": [str(ZLIB_DIR / f"{n}.c") for n in ZLIB_SOURCES]},
         # Windows engine requires IAvi (sys_dll2.cpp CEngineAPI::Connect); AVI via Video for Windows.
-        "valve_avi": {"type": "dylib", "vpc": "avi/valve_avi.vpc", "out": ("bin", "valve_avi"), "platforms": ["windows"],
+        # IAvi (Video for Windows) + IBik backed by FFmpeg (avi/bik_ffmpeg.cpp); bink.cpp needs the Bink SDK.
+        "valve_avi": {"type": "dylib", "vpc": "avi/valve_avi.vpc", "out": ("bin", "valve_avi"),
                       "exclude_basenames": ["bink.cpp", "quicktime.cpp"],
+                      "extra_files": ["avi/bik_ffmpeg.cpp"], "cxxflags": ["-std=gnu++17"],
                       "libs": ["tier0", "vstdlib", "tier1", "tier2", "tier3", "interfaces", "mathlib"],
-                      "sys_libs": ["vfw32", "msacm32"]},
+                      "sys_libs": FFMPEG_LIBS,
+                      "windows": {"defines": ["SOURCE_NO_MINMAX_MACROS"], "includes": [str(FFMPEG_PREFIX / "include")],
+                                  "ldflags": ["-L" + str(FFMPEG_PREFIX / "lib")],
+                                  "sys_libs": ["vfw32", "msacm32", "winmm", "bcrypt"]},
+                      # Linux: Bink only (avi.cpp is Video for Windows), system FFmpeg
+                      "linux": {"vpc": None}},
         "steam_api": {
             "type": "dylib", "out": ("bin", "steam_api", True), "no_memoverride": True,
             "cflags": ["-fvisibility=default"], "extra_files": [S("steam_api_stub.cpp")],
@@ -1037,6 +1199,18 @@ def make_targets():
             "includes": ["common", "common/blobulator", "blobulator"],
             "cflags": ["-include", str(ROOT / "public/tier0/platform.h")],  # sources assume a PCH
         },
+        # togl -> DXVK-native forwarding (-vulkan). Own translation unit: it includes DXVK's
+        # d3d9.h, which must never meet togl's dxabstract.h. Linked statically into togl.
+        "dxvk_bridge": {
+            "type": "static", "out": ("lib", "dxvk_bridge"), "platforms": ["linux"],
+            "includes": ["togl/linuxwin", "thirdparty/dxvk/include/native/directx",
+                         "thirdparty/dxvk/include/native/windows", "thirdparty/dxvk/include/native"],
+            "extra_files": ["togl/linuxwin/dxvk_bridge.cpp"],
+            "cxxflags": ["-std=gnu++17"],
+        },
+        # DXVK-native's d3d9 (meson/ninja), loaded by the bridge at run time. Part of "all"
+        # only when meson, ninja and glslang are installed.
+        "dxvk": {"type": "meson", "out": ("bin", "dxvk_d3d9", True), "platforms": ["linux"]},
         "togl": {
             "type": "dylib", "out": ("bin", "togl", True),
             "platforms": ["linux"],  # Windows renders through native Direct3D 9
@@ -1050,6 +1224,7 @@ def make_targets():
                 "togl/linuxwin/cglmbuffer.cpp", "togl/linuxwin/cglmquery.cpp",
             ],  # intelglmallocworkaround.cpp is OSX-only (mach_override)
             "libs": ["tier0", "vstdlib", "tier1", "tier2", "interfaces", "mathlib", "SDL2"],
+            "linux": {"libs": ["dxvk_bridge"]},
             "windows": {"sys_libs": ["opengl32"]},
         },
         "filesystem_stdio": {
@@ -1084,8 +1259,8 @@ def make_targets():
         },
         "launcher": {
             "type": "dylib", "vpc": "launcher/launcher.vpc", "out": ("bin", "launcher"),
-            "defines": ["LAUNCHERONLY"],
-            # Windows engine requires IAvi: load valve_avi.dll (BINK_VIDEO stays off, no Bink SDK)
+            # valve_avi provides IBik (FFmpeg) everywhere and IAvi on Windows, which the Windows engine requires
+            "defines": ["LAUNCHERONLY", "BINK_VIDEO"],
             "windows": {"defines": ["AVI_VIDEO"]},
             "libs": ["tier0", "vstdlib", "togl", "steam_api", "appframework", "tier1", "tier2", "tier3", "interfaces", "mathlib", "SDL2"],
         },
@@ -1146,6 +1321,13 @@ def make_targets():
             "includes": ["materialsystem/stdshaders", "materialsystem/stdshaders/fxctmp9", "materialsystem/stdshaders/vshtmp9"],
             "libs": ["tier0", "vstdlib", "tier1", "interfaces", "mathlib", "shaderlib"],
         },
+        # Debug shaders (DebugLuxels, DebugNormalMap, Fillrate, ...): mat_luxels & co.
+        "stdshader_dbg": {
+            "type": "dylib", "vpc": "materialsystem/stdshaders/stdshader_dbg.vpc", "out": ("bin", "stdshader_dbg"),
+            "defines": ["FAST_MATERIALVAR_ACCESS"],
+            "includes": ["materialsystem/stdshaders", "materialsystem/stdshaders/fxctmp9", "materialsystem/stdshaders/vshtmp9"],
+            "libs": ["tier0", "vstdlib", "tier1", "interfaces", "mathlib", "shaderlib"],
+        },
         "studiorender": {
             "type": "dylib", "vpc": "studiorender/studiorender.vpc", "out": ("bin", "studiorender"),
             "defines": ["STUDIORENDER_EXPORTS"],
@@ -1175,10 +1357,10 @@ def make_targets():
         },
         "engine": {
             "type": "dylib", "vpc": "engine/engine.vpc", "out": ("bin", "engine"),
-            "defines": ["ENGINE_DLL", "USE_BREAKPAD_HANDLER=0"],
+            "defines": ["ENGINE_DLL", "USE_BREAKPAD_HANDLER=0", "BINK_VIDEO"],
             "undefines": PUZZLEMAKER_FIX,
             "includes": ["engine", "engine/audio", "engine/audio/private", "engine/audio/public", "thirdparty/bzip2"],
-            # bink.cpp: no Bink SDK -> g_pBIK stays NULL (AGENTS.md invariant #5)
+            # bink.cpp needs the Bink SDK; IBik comes from valve_avi (FFmpeg, avi/bik_ffmpeg.cpp)
             "exclude_basenames": ["snd_dev_openal.cpp", "bink.cpp"],
             "libs": ["tier0", "vstdlib", "togl", "steam_api", "appframework", "tier1", "tier2", "tier3", "interfaces", "mathlib", "bitmap", "vtf", "vpklib", "dmxloader", "vgui_controls", "matsys_controls", "videocfg", "SDL2", "jpeg"],
             "sys_libs": ["z", "bz2"],
@@ -1208,7 +1390,7 @@ def make_targets():
         "client": {
             "type": "dylib", "vpc": "game/client/client_portal2.vpc", "vpc_conds": {"NO_STEAM": True},
             "out": ("game", "client"),
-            "defines": ["CLIENT_DLL", "PORTAL2", "PORTAL", "GAMEUI_EMBEDDED", "GAMEUI_EXPORTS", "NO_STEAM"],
+            "defines": ["CLIENT_DLL", "PORTAL2", "PORTAL", "GAMEUI_EMBEDDED", "GAMEUI_EXPORTS", "NO_STEAM", "BINK_VIDEO"],
             "undefines": PUZZLEMAKER_FIX,
             "cflags": ["-include", str(ROOT / "public/tier0/platform.h")],
             "exclude_basenames": ["vratemapdialog.cpp", "vquickplay.cpp"],
@@ -1277,9 +1459,11 @@ def main():
     args = parser.parse_args()
 
     configure_platform(args.platform, args.opt)
+    ensure_dxvk_source()
     ensure_jolt()
     ensure_responserules()
     ensure_zlib()
+    ensure_ffmpeg()
 
     targets = make_targets()
 
@@ -1296,9 +1480,17 @@ def main():
         else:
             for d in (BIN_DIR, PORTAL2_BIN_DIR):
                 shutil.copy2(src, d / src.name)
+        dxvk = ensure_dxvk()
+        if dxvk is not None:
+            (BIN_DIR / "dxvk").mkdir(exist_ok=True)
+            shutil.copy2(dxvk, BIN_DIR / "dxvk" / "d3d9.dll")
 
     target_list = ([t for t, c in targets.items() if PLATFORM in c.get("platforms", [PLATFORM])]
                    if "all" in args.targets else args.targets)
+    if "all" in args.targets and "dxvk" in target_list and dxvk_tools_missing():
+        target_list.remove("dxvk")
+        print(f"[NOTE] Skipping dxvk (Vulkan renderer): install {', '.join(dxvk_tools_missing())} "
+              "and run `build.py --platform linux dxvk` to use -vulkan.")
     failed = []
     for t in target_list:
         if t not in targets:
