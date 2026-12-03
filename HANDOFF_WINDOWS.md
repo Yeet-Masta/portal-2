@@ -94,9 +94,18 @@ won't load, `LoadLibraryW` it from a child PowerShell and read `GetLastWin32Erro
 19. Save/restore: `FIELD_FUNCTION` is two pointers wide under any GCC (`public/datamap.h`), and
     `PhysBlockHeader_t::pWorldObject` is saved as `FIELD_INTEGER64` on 64-bit. Saving printed
     "Field m_pfnMoveDone is using the wrong FIELD_ type!".
+20. Raw mouse input (`m_rawinput 1`) was dead: the `WM_INPUT` handler read into a fixed 40-byte
+    buffer, the 32-bit `sizeof(RAWINPUT)`. It now asks `GetRawInputData` for the size first
+    (`inputsystem/inputsystem.cpp`). This also fixed laptop trackpad mouselook.
+21. Smaller fixes: unsupported main-menu buttons no longer leave a gap, localization files with
+    escape sequences or a missing closing brace still load, `load_recent_checkpoint` is handled,
+    and the launcher declares DPI awareness.
 
-**Where it is now:** main menu, `sp_a1_intro1`, `sp_a3_jump_intro` (gel), save and load all work.
-The user has played it by hand. Next: the remaining smoke-test maps, a long play session.
+**Where it is now:** main menu, save and load, and these maps load and run without a crash:
+`sp_a1_intro1`, `sp_a1_intro3`, `sp_a2_laser_intro`, `sp_a2_bridge_intro`, `sp_a3_jump_intro`
+(gel). The user has played it by hand, mouse and trackpad. Next: a long play session.
+`prop_weighted_cube ... has no model name!` is retail behaviour (the cube precaches before
+`SetCubeType()` picks its model).
 
 Testing tips:
 - `build.py` relinks every DLL each run. While the game runs (e.g. the user is playing), its DLLs
