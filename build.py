@@ -544,12 +544,15 @@ def ensure_ffmpeg():
     build_dir = short_path(FFMPEG_BUILD)
     env = os.environ.copy()
     if HOST_WINDOWS:
-        # configure builds its temp names as "$TMPDIR/ffconf.XXX". The inherited Windows
-        # %TEMP% has backslashes, and the shell drops the separator ("...\Tempffconf.XXX"),
-        # so give it a forward-slash, space-free temp dir of our own.
+        # configure makes its scratch dir with `mktemp -d "$TMPDIR/ffconf.XXX"`. w64devkit's
+        # busybox mktemp returns it with a backslash, which configure's `eval` then strips
+        # ("...\Tempffconf.XXX"), so nothing it compiles can be found ("Sanity test failed").
+        # --tempprefix skips mktemp: a fixed forward-slash, space-free dir of our own.
         tmp = FFMPEG_BUILD / "tmp"
+        shutil.rmtree(tmp, ignore_errors=True)
         tmp.mkdir(parents=True, exist_ok=True)
         env["TMPDIR"] = short_path(tmp)
+        toolchain = toolchain + ["--tempprefix=" + short_path(tmp) + "/ffconf"]
     subprocess.check_call(["sh", short_path(FFMPEG_SRC) + "/configure", "--prefix=" + short_path(FFMPEG_PREFIX)]
                           + toolchain + FFMPEG_CONFIGURE, cwd=build_dir, env=env)
     subprocess.check_call(["make", f"-j{os.cpu_count() or 4}"], cwd=build_dir, env=env)
