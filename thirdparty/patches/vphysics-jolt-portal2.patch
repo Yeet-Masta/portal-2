@@ -69,7 +69,7 @@ index aaa69c1..8d180a3 100644
  		else
  		{
 diff --git a/vphysics_jolt/vjolt_controller_player.cpp b/vphysics_jolt/vjolt_controller_player.cpp
-index 5bf8d0c..6652adf 100644
+index 5bf8d0c..a5fc876 100644
 --- a/vphysics_jolt/vjolt_controller_player.cpp
 +++ b/vphysics_jolt/vjolt_controller_player.cpp
 @@ -97,21 +97,10 @@ bool JoltPhysicsPlayerController::IsInContact()
@@ -98,6 +98,24 @@ index 5bf8d0c..6652adf 100644
  }
  
  //-------------------------------------------------------------------------------------------------
+@@ -336,7 +325,7 @@ uint32 JoltPhysicsPlayerController::GetContactState( uint16 nGameFlags )
+ 		uint16					m_nGameFlags;
+ 	};
+ 
+-	JPH::PhysicsSystem *pSystem = m_pObject->GetEnvironment()->GetPhysicsSystem();
++	JPH::PhysicsSystem *pSystem = m_pObject->GetJoltEnvironment()->GetPhysicsSystem();
+ 	ContactStateCollector collector( pSystem, m_pObject, nGameFlags );
+ 	SourceHitFilter<true> filter( pSystem, m_pObject );
+ 	CheckCollision( m_pObject, collector, filter );
+@@ -422,7 +411,7 @@ void JoltPhysicsPlayerController::OnPreSimulate( float flDeltaTime )
+ 			auto groundBodyID = m_pCharacter->GetGroundBodyID();
+ 			if (!groundBodyID.IsInvalid())
+ 			{
+-				const JPH::BodyLockInterfaceNoLock &bodyLockInterface = m_pObject->GetEnvironment()->GetPhysicsSystem()->GetBodyLockInterfaceNoLock();
++				const JPH::BodyLockInterfaceNoLock &bodyLockInterface = m_pObject->GetJoltEnvironment()->GetPhysicsSystem()->GetBodyLockInterfaceNoLock();
+ 				JPH::Body *body = bodyLockInterface.TryGetBody(groundBodyID);
+ 
+ 				if (body && body->IsDynamic())
 @@ -451,9 +440,9 @@ void JoltPhysicsPlayerController::OnPostSimulate( float flDeltaTime )
  {
  	m_pCharacter->PostSimulation( vjolt_player_collision_tolerance.GetFloat() );
