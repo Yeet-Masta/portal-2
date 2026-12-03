@@ -202,7 +202,7 @@ index 5bf8d0c..a5fc876 100644
  
  	m_pObject->SetPosition( vNewPosition, QAngle(), false );
 diff --git a/vphysics_jolt/vjolt_environment.cpp b/vphysics_jolt/vjolt_environment.cpp
-index c15b735..0964fc2 100755
+index c15b735..cc83565 100755
 --- a/vphysics_jolt/vjolt_environment.cpp
 +++ b/vphysics_jolt/vjolt_environment.cpp
 @@ -261,7 +261,7 @@ JoltPhysicsEnvironment::~JoltPhysicsEnvironment()
@@ -214,7 +214,129 @@ index c15b735..0964fc2 100755
  	}
  
  	m_PhysicsSystem.RemoveStepListener( m_pDragController );
-@@ -1570,10 +1570,30 @@ void JoltPhysicsEnvironment::RemoveDirtyStaticBody( const JPH::BodyID &id )
+@@ -296,6 +296,10 @@ void JoltPhysicsEnvironment::SetGravity( const Vector &gravityVector )
+ {
+ 	JPH::Vec3 gravity = SourceToJolt::Distance( gravityVector );
+ 	m_PhysicsSystem.SetGravity( gravity );
++
++	// Alternate-gravity bodies scale relative to the global gravity.
++	if ( m_bAlternateGravitySet )
++		SetAlternateGravity( m_vecAlternateGravity );
+ }
+ 
+ void JoltPhysicsEnvironment::GetGravity( Vector *pGravityVector ) const
+@@ -880,6 +884,8 @@ void JoltPhysicsEnvironment::Simulate( float deltaTime )
+ 
+ 	m_bSimulating = false;
+ 
++	m_flSimulationTime += deltaTime;
++
+ 	// If the delete queue is disabled, we only added to it during the simulation
+ 	// ie. callbacks etc. So flush that now.
+ 	if ( !m_bEnableDeleteQueue )
+@@ -911,19 +917,18 @@ void JoltPhysicsEnvironment::SetSimulationTimestep( float timestep )
+ 
+ float JoltPhysicsEnvironment::GetSimulationTime() const
+ {
+-	Log_Stub( LOG_VJolt );
+-	return 0.0f;
++	return float( m_flSimulationTime );
+ }
+ 
+ void JoltPhysicsEnvironment::ResetSimulationClock()
+ {
+-	Log_Stub( LOG_VJolt );
++	m_flSimulationTime = 0.0;
+ }
+ 
+ float JoltPhysicsEnvironment::GetNextFrameTime() const
+ {
+-	Log_Stub( LOG_VJolt );
+-	return 0.0f;
++	// Simulate() steps the whole frame at once, so the next step starts one timestep on.
++	return float( m_flSimulationTime + m_flStepTime );
+ }
+ 
+ //-------------------------------------------------------------------------------------------------
+@@ -1445,12 +1450,42 @@ void JoltPhysicsEnvironment::DebugCheckContacts()
+ 
+ void JoltPhysicsEnvironment::SetAlternateGravity( const Vector &gravityVector )
+ {
+-	Log_Stub( LOG_VJolt );
++	m_vecAlternateGravity = gravityVector;
++	m_bAlternateGravitySet = true;
++
++	// Re-apply the factor to bodies that already use the alternate gravity.
++	const float flFactor = GetAlternateGravityFactor();
++	JPH::BodyInterface &bodyInterface = m_PhysicsSystem.GetBodyInterfaceNoLock();
++	JPH::BodyIDVector bodies;
++	m_PhysicsSystem.GetBodies( bodies );
++	for ( const JPH::BodyID &id : bodies )
++	{
++		JPH::Body *pBody = m_PhysicsSystem.GetBodyLockInterfaceNoLock().TryGetBody( id );
++		if ( !pBody || pBody->IsStatic() )
++			continue;
++		JoltPhysicsObject *pObject = reinterpret_cast< JoltPhysicsObject * >( pBody->GetUserData() );
++		if ( pObject && pObject->UsesAlternateGravity() && pObject->IsGravityEnabled() )
++			bodyInterface.SetGravityFactor( id, flFactor );
++	}
+ }
+ 
+ void JoltPhysicsEnvironment::GetAlternateGravity( Vector *pGravityVector ) const
+ {
+-	Log_Stub( LOG_VJolt );
++	VJoltAssert( pGravityVector );
++	*pGravityVector = m_bAlternateGravitySet ? m_vecAlternateGravity : JoltToSource::Distance( m_PhysicsSystem.GetGravity() );
++}
++
++float JoltPhysicsEnvironment::GetAlternateGravityFactor() const
++{
++	// Jolt only has a per-body scale of the global gravity, so map the alternate
++	// gravity onto it. Both point down in practice (sv_gravity vs cl_ragdoll_gravity).
++	if ( !m_bAlternateGravitySet )
++		return 1.0f;
++	const Vector global = JoltToSource::Distance( m_PhysicsSystem.GetGravity() );
++	const float flGlobal = global.Length();
++	if ( flGlobal < 1e-3f )
++		return 1.0f;
++	return m_vecAlternateGravity.Length() / flGlobal;
+ }
+ 
+ //-------------------------------------------------------------------------------------------------
+@@ -1470,26 +1505,26 @@ void JoltPhysicsEnvironment::ForceObjectsToSleep( IPhysicsObject **pList, int li
+ 
+ //-------------------------------------------------------------------------------------------------
+ 
++// Prediction state is tracked so the client's queries are answered consistently.
++// Jolt has no snapshot/rollback of the world, so predicted re-simulation is not done.
+ void JoltPhysicsEnvironment::SetPredicted( bool bPredicted )
+ {
+-	Log_Stub( LOG_VJolt );
++	m_bPredicted = bPredicted;
+ }
+ 
+ bool JoltPhysicsEnvironment::IsPredicted()
+ {
+-	Log_Stub( LOG_VJolt );
+-	return false;
++	return m_bPredicted;
+ }
+ 
+ void JoltPhysicsEnvironment::SetPredictionCommandNum( int iCommandNum )
+ {
+-	Log_Stub( LOG_VJolt );
++	m_iPredictionCommandNum = iCommandNum;
+ }
+ 
+ int JoltPhysicsEnvironment::GetPredictionCommandNum()
+ {
+-	Log_Stub( LOG_VJolt );
+-	return 0;
++	return m_iPredictionCommandNum;
+ }
+ 
+ void JoltPhysicsEnvironment::DoneReferencingPreviousCommands( int iCommandNum )
+@@ -1570,10 +1605,30 @@ void JoltPhysicsEnvironment::RemoveDirtyStaticBody( const JPH::BodyID &id )
  
  //-------------------------------------------------------------------------------------------------
  
@@ -247,10 +369,20 @@ index c15b735..0964fc2 100755
  }
  
 diff --git a/vphysics_jolt/vjolt_environment.h b/vphysics_jolt/vjolt_environment.h
-index 6f9e3aa..64d911e 100644
+index 6f9e3aa..e4e580a 100644
 --- a/vphysics_jolt/vjolt_environment.h
 +++ b/vphysics_jolt/vjolt_environment.h
-@@ -204,7 +204,7 @@ public:
+@@ -180,6 +180,9 @@ public:
+ public:
+ 	JPH::PhysicsSystem* GetPhysicsSystem() { return &m_PhysicsSystem; }
+ 
++	// Gravity factor for bodies using the alternate gravity (client ragdolls).
++	float GetAlternateGravityFactor() const;
++
+ 	JoltPhysicsDragController* GetDragController() { return m_pDragController; }
+ 
+ 	void ObjectTransferHandOver( JoltPhysicsObject* pObject );
+@@ -204,7 +207,7 @@ public:
  
  private:
  
@@ -259,6 +391,22 @@ index 6f9e3aa..64d911e 100644
  	void DeleteDeadObjects();
  
  	template <typename T>
+@@ -223,6 +226,15 @@ private:
+ 	bool m_bUseEnhancedEdgeDetection = true;
+ 	float m_flStepTime = 1.0f / 60.0f;
+ 
++	// Simulation clock (IVP kept one; client ragdolls and shadows read it).
++	double m_flSimulationTime = 0.0;
++
++	Vector m_vecAlternateGravity = vec3_origin;
++	bool m_bAlternateGravitySet = false;
++
++	bool m_bPredicted = false;
++	int m_iPredictionCommandNum = 0;
++
+ 	// Owned. Also stored in m_pPhysicsControllers so OnPreSimulate is called.
+ 	JoltPhysicsDragController* m_pDragController = nullptr;
+ 
 diff --git a/vphysics_jolt/vjolt_interface.cpp b/vphysics_jolt/vjolt_interface.cpp
 index b4b5e7a..18165ef 100644
 --- a/vphysics_jolt/vjolt_interface.cpp
@@ -272,7 +420,7 @@ index b4b5e7a..18165ef 100644
  	return false;
  }
 diff --git a/vphysics_jolt/vjolt_object.cpp b/vphysics_jolt/vjolt_object.cpp
-index c97cd8c..5686a78 100755
+index c97cd8c..d50ac11 100755
 --- a/vphysics_jolt/vjolt_object.cpp
 +++ b/vphysics_jolt/vjolt_object.cpp
 @@ -72,7 +72,7 @@ JoltPhysicsObject::JoltPhysicsObject( JPH::Body *pBody, JoltPhysicsEnvironment *
@@ -284,7 +432,17 @@ index c97cd8c..5686a78 100755
  
  	// Set the body's userdata as ourselves
  	pBody->SetUserData( reinterpret_cast<uint64>( this ) );
-@@ -238,8 +238,21 @@ void JoltPhysicsObject::EnableCollisions( bool enable )
+@@ -163,8 +163,7 @@ bool JoltPhysicsObject::IsFluid() const
+ 
+ bool JoltPhysicsObject::IsHinged() const
+ {
+-	Log_Stub( LOG_VJolt );
+-	return false;
++	return m_iHingedAxis != 0;
+ }
+ 
+ bool JoltPhysicsObject::IsCollisionEnabled() const
+@@ -238,8 +237,21 @@ void JoltPhysicsObject::EnableCollisions( bool enable )
  {
  	// Josh:
  	// When collisions are disabled, they disable for EVERYTHING, including against the world.
@@ -306,3 +464,122 @@ index c97cd8c..5686a78 100755
  }
  
  void JoltPhysicsObject::EnableGravity( bool enable )
+@@ -247,7 +259,8 @@ void JoltPhysicsObject::EnableGravity( bool enable )
+ 	if ( !m_pBody->IsStatic() )
+ 	{
+ 		JPH::MotionProperties* pMotionProperties = m_pBody->GetMotionProperties();
+-		pMotionProperties->SetGravityFactor( enable ? 1.0f : 0.0f );
++		const float flFactor = m_bUseAlternateGravity ? m_pEnvironment->GetAlternateGravityFactor() : 1.0f;
++		pMotionProperties->SetGravityFactor( enable ? flFactor : 0.0f );
+ 	}
+ }
+ 
+@@ -860,8 +873,16 @@ float JoltPhysicsObject::CalculateAngularDrag( const Vector &objectSpaceRotation
+ 
+ bool JoltPhysicsObject::GetContactPoint( Vector *contactPoint, IPhysicsObject **contactObject ) const
+ {
+-	Log_Stub( LOG_VJolt );
+-	return false;
++	// Like IVP: report any one current contact of this object.
++	JoltPhysicsFrictionSnapshot snapshot( const_cast< JoltPhysicsObject * >( this ) );
++	if ( !snapshot.IsValid() )
++		return false;
++
++	if ( contactPoint )
++		snapshot.GetContactPoint( *contactPoint );
++	if ( contactObject )
++		*contactObject = snapshot.GetObject( 1 );
++	return true;
+ }
+ 
+ //-------------------------------------------------------------------------------------------------
+@@ -1271,12 +1292,46 @@ void JoltPhysicsObject::RemoveTrigger()
+ 
+ void JoltPhysicsObject::BecomeHinged( int localAxis )
+ {
+-	Log_Stub( LOG_VJolt );
++	// IVP made the inertia about the other two axes huge so the object can only
++	// spin about the hinge axis (the hinge constraint itself holds the position).
++	// Here the inverse inertia about those axes becomes zero.
++	if ( !IsMoveable() || m_pBody->GetMotionType() != JPH::EMotionType::Dynamic || localAxis < 0 || localAxis > 2 )
++		return;
++
++	JPH::MotionProperties *pMotion = m_pBody->GetMotionProperties();
++	if ( !m_iHingedAxis )
++	{
++		m_vecHingeSavedInvInertia = pMotion->GetInverseInertiaDiagonal();
++		m_qHingeSavedInertiaRotation = pMotion->GetInertiaRotation();
++	}
++
++	// Inverse inertia about the hinge axis, in body space, from the original tensor.
++	const JPH::Mat44 invInertia = JPH::Mat44::sRotation( m_qHingeSavedInertiaRotation )
++		* JPH::Mat44::sScale( m_vecHingeSavedInvInertia )
++		* JPH::Mat44::sRotation( m_qHingeSavedInertiaRotation.Conjugated() );
++	JPH::Vec3 axis = JPH::Vec3::sZero();
++	axis.SetComponent( localAxis, 1.0f );
++	const float flAxisInvInertia = axis.Dot( invInertia.Multiply3x3( axis ) );
++
++	JPH::Vec3 diagonal = JPH::Vec3::sZero();
++	diagonal.SetComponent( localAxis, flAxisInvInertia );
++	pMotion->SetInverseInertia( diagonal, JPH::Quat::sIdentity() );
++	// Keep only the spin about the hinge axis.
++	const JPH::Quat qRot = m_pBody->GetRotation();
++	const JPH::Vec3 localAngVel = qRot.Conjugated() * m_pBody->GetAngularVelocity();
++	m_pBody->SetAngularVelocity( qRot * ( axis * axis.Dot( localAngVel ) ) );
++	m_iHingedAxis = localAxis + 1;
+ }
+ 
+ void JoltPhysicsObject::RemoveHinged()
+ {
+-	Log_Stub( LOG_VJolt );
++	// Always safe to call, as in IVP.
++	if ( !m_iHingedAxis )
++		return;
++
++	if ( m_pBody->GetMotionType() == JPH::EMotionType::Dynamic )
++		m_pBody->GetMotionProperties()->SetInverseInertia( m_vecHingeSavedInvInertia, m_qHingeSavedInertiaRotation );
++	m_iHingedAxis = 0;
+ }
+ 
+ //-------------------------------------------------------------------------------------------------
+@@ -1362,7 +1417,12 @@ void JoltPhysicsObject::OutputDebugInfo() const
+ 
+ void JoltPhysicsObject::SetUseAlternateGravity( bool bSet )
+ {
+-	Log_Stub( LOG_VJolt );
++	if ( m_bUseAlternateGravity == bSet )
++		return;
++
++	m_bUseAlternateGravity = bSet;
++	if ( IsGravityEnabled() )
++		EnableGravity( true );
+ }
+ 
+ void JoltPhysicsObject::SetCollisionHints( uint32 collisionHints )
+diff --git a/vphysics_jolt/vjolt_object.h b/vphysics_jolt/vjolt_object.h
+index 2ff5252..5ebe5b0 100644
+--- a/vphysics_jolt/vjolt_object.h
++++ b/vphysics_jolt/vjolt_object.h
+@@ -175,6 +175,8 @@ public:
+ public:
+ 	JoltPhysicsEnvironment *GetJoltEnvironment() { return m_pEnvironment; }
+ 
++	bool UsesAlternateGravity() const { return m_bUseAlternateGravity; }
++
+ 	JPH::BodyID GetBodyID() { return m_pBody->GetID(); }
+ 	JPH::Body *GetBody() { return m_pBody; }
+ 
+@@ -348,6 +350,13 @@ private:
+ 	JoltPhysicsShadowController *m_pShadowController = nullptr;
+ 	JoltPhysicsFluidController *m_pFluidController = nullptr;
+ 	bool m_bShadowTemporarilyDisableGravity = false;
++	bool m_bUseAlternateGravity = false;
++
++	// World hinge (BecomeHinged): 1-based local axis, 0 = not hinged. The saved
++	// inverse inertia is restored by RemoveHinged.
++	int m_iHingedAxis = 0;
++	JPH::Vec3 m_vecHingeSavedInvInertia = JPH::Vec3::sZero();
++	JPH::Quat m_qHingeSavedInertiaRotation = JPH::Quat::sIdentity();
+ 
+ 	JPH::Body *m_pBody = nullptr;						// Underlying Jolt body
+ 	JoltPhysicsEnvironment *m_pEnvironment = nullptr;	// Physics environment this body belongs to
