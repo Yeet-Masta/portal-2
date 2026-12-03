@@ -40,7 +40,7 @@ public:
 				NULL, 
 				NULL,
 				pKeyDatamap,
-				sizeof(KEY_TYPE),
+				sizeof(typename UTLMAP::KeyType_t), // 64-bit: KEY_TYPE is the FIELD_ enum, not the key (string_t is 8 bytes)
 			},
 			
 			{
@@ -53,7 +53,7 @@ public:
 				NULL, 
 				NULL,
 				pFieldDatamap,
-				sizeof(FIELD_TYPE),
+				sizeof(typename UTLMAP::ElemType_t),
 			}
 		};
 		
@@ -105,7 +105,7 @@ public:
 				NULL, 
 				NULL,
 				pKeyDatamap,
-				sizeof(KEY_TYPE),
+				sizeof(typename UTLMAP::KeyType_t), // 64-bit: KEY_TYPE is the FIELD_ enum, not the key (string_t is 8 bytes)
 			},
 			
 			{
@@ -118,7 +118,7 @@ public:
 				NULL, 
 				NULL,
 				pFieldDatamap,
-				sizeof(FIELD_TYPE),
+				sizeof(typename UTLMAP::ElemType_t),
 			}
 		};
 		
