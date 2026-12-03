@@ -60,6 +60,13 @@ extern "C" {
 typedef __int64 SQInteger;
 typedef unsigned __int64 SQUnsignedInteger;
 typedef unsigned __int64 SQHash; /*should be the same size of a pointer*/
+#elif defined(_WIN64)
+// MinGW-w64: 'long' is 32 bits on Win64 (LLP64). A 32-bit SQInteger leaves the
+// top half of the 64-bit object value uninitialized, and Squirrel compares raw
+// object values, so equal integers could compare unequal.
+typedef long long SQInteger;
+typedef unsigned long long SQUnsignedInteger;
+typedef unsigned long long SQHash; /*should be the same size of a pointer*/
 #else
 typedef long SQInteger;
 typedef unsigned long SQUnsignedInteger;
