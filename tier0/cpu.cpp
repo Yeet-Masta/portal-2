@@ -33,6 +33,14 @@ static bool cpuid(uint32 function, uint32& out_eax, uint32& out_ebx, uint32& out
 #if defined( _X360 ) || defined( _PS3 ) || defined( __aarch64__ ) || defined( __arm64__ )
 	out_eax = out_ebx = out_ecx = out_edx = 0;
 	return false;
+#elif defined(GNUC) && defined(__x86_64__)
+	// x86_64 has no PIC register to preserve, so let the compiler handle rbx.
+	// (The 32-bit sequence below restored only ebx, which zeroes the top half
+	// of rbx: at -O2 that truncated a pointer the caller kept in rbx.)
+	asm volatile( "cpuid"
+		: "=a" (out_eax), "=b" (out_ebx), "=c" (out_ecx), "=d" (out_edx)
+		: "a" (function), "c" (0) );
+	return true;
 #elif defined(GNUC)
 	asm("mov %%ebx, %%esi\n\t"
 		"cpuid\n\t"
