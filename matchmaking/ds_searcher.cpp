@@ -761,7 +761,7 @@ void CDsSearcher::OnOperationFinished( IMatchAsyncOperation *pOperation )
 	else
 	{
 		m_Result.m_bDedicated = true;
-		char const *szReservedAddr = ( char const * )( int )uiResult;
+		char const *szReservedAddr = ( char const * )( uintp )uiResult;
 		Q_strncpy( m_Result.m_szConnectionString, szReservedAddr, ARRAYSIZE( m_Result.m_szConnectionString ) );
 
 		m_eState = STATE_FINISHED;
