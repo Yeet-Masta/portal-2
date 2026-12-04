@@ -64,8 +64,11 @@ jobs:
           install: >-
             mingw-w64-x86_64-toolchain
             mingw-w64-x86_64-python
+            mingw-w64-x86_64-pkgconf
             git
             zip
+            make
+            diffutils
 
       - name: Build
         run: python build.py --platform windows -j "$(nproc)" --opt all
