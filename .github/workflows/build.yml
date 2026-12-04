@@ -124,4 +124,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Build ${GITHUB_RUN_NUMBER} (${sha})" \
-            --notes-file notes.md \n            --draft
+            --notes-file notes.md \
+            --draft
