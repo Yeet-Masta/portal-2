@@ -104,8 +104,181 @@ static char *GetBaseDir( const char *pszBuffer )
 	return basedir;
 }
 
+#if defined( _WIN64 ) && !defined( _X360 )
+//-----------------------------------------------------------------------------
+// Crash handler (Win64). On an unhandled exception, writes crash_<time>.txt
+// (exception, registers, unwound stack as module+offset with addr2line
+// addresses) and crash_<time>.dmp (minidump) next to the .exe, then tells the
+// user where they are. Not used while a debugger is attached (it gets the
+// exception first). Resolve a frame: addr2line -f -C -e bin\engine.dll 0x<addr>
+//-----------------------------------------------------------------------------
+#include <dbghelp.h>
+
+static char g_szCrashDir[ MAX_PATH ];
+
+// Preferred image base from the module's file on disk; addr2line wants
+// addresses relative to that, not to where the DLL actually loaded.
+static ULONGLONG CrashGetFileImageBase( const char *pszModule )
+{
+	ULONGLONG base = 0;
+	HANDLE hFile = CreateFileA( pszModule, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL );
+	if ( hFile == INVALID_HANDLE_VALUE )
+		return 0;
+	unsigned char buf[ 4096 ];
+	DWORD nRead = 0;
+	if ( ReadFile( hFile, buf, sizeof( buf ), &nRead, NULL ) && nRead >= sizeof( IMAGE_DOS_HEADER ) )
+	{
+		IMAGE_DOS_HEADER *pDos = (IMAGE_DOS_HEADER *)buf;
+		if ( pDos->e_magic == IMAGE_DOS_SIGNATURE && pDos->e_lfanew > 0 && (DWORD)pDos->e_lfanew + sizeof( IMAGE_NT_HEADERS64 ) <= nRead )
+		{
+			IMAGE_NT_HEADERS64 *pNt = (IMAGE_NT_HEADERS64 *)( buf + pDos->e_lfanew );
+			if ( pNt->Signature == IMAGE_NT_SIGNATURE && pNt->OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC )
+				base = pNt->OptionalHeader.ImageBase;
+		}
+	}
+	CloseHandle( hFile );
+	return base;
+}
+
+static void CrashPrintf( HANDLE hFile, const char *pszFormat, ... )
+{
+	char buf[ 1024 ];
+	va_list args;
+	va_start( args, pszFormat );
+	int n = _vsnprintf( buf, sizeof( buf ) - 1, pszFormat, args );
+	va_end( args );
+	if ( n < 0 || n > (int)sizeof( buf ) - 1 )
+		n = sizeof( buf ) - 1;
+	DWORD nWritten;
+	WriteFile( hFile, buf, n, &nWritten, NULL );
+}
+
+static void CrashPrintAddress( HANDLE hFile, int iFrame, DWORD64 addr )
+{
+	HMODULE hModule = NULL;
+	char szModule[ MAX_PATH ] = "?";
+	if ( GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)addr, &hModule ) && hModule )
+		GetModuleFileNameA( hModule, szModule, sizeof( szModule ) );
+	if ( !hModule )
+	{
+		CrashPrintf( hFile, "  #%-2d 0x%016llx  ?\r\n", iFrame, (unsigned long long)addr );
+		return;
+	}
+	const DWORD64 rva = addr - (DWORD64)hModule;
+	const char *pszName = strrchr( szModule, '\\' );
+	pszName = pszName ? pszName + 1 : szModule;
+	CrashPrintf( hFile, "  #%-2d %s+0x%llx  (addr2line: 0x%llx)\r\n", iFrame, pszName,
+		(unsigned long long)rva, (unsigned long long)( CrashGetFileImageBase( szModule ) + rva ) );
+}
+
+static LONG WINAPI CrashUnhandledExceptionFilter( EXCEPTION_POINTERS *pInfo )
+{
+	static volatile LONG s_bInHandler = 0;
+	if ( InterlockedExchange( &s_bInHandler, 1 ) )
+		return EXCEPTION_CONTINUE_SEARCH;
+
+	SYSTEMTIME st;
+	GetLocalTime( &st );
+	char szBase[ MAX_PATH ], szTxt[ MAX_PATH ], szDmp[ MAX_PATH ];
+	_snprintf( szBase, sizeof( szBase ), "%scrash_%04d%02d%02d_%02d%02d%02d", g_szCrashDir,
+		st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond );
+	_snprintf( szTxt, sizeof( szTxt ), "%s.txt", szBase );
+	_snprintf( szDmp, sizeof( szDmp ), "%s.dmp", szBase );
+
+	HANDLE hFile = CreateFileA( szTxt, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
+	if ( hFile != INVALID_HANDLE_VALUE )
+	{
+		EXCEPTION_RECORD *pRec = pInfo->ExceptionRecord;
+		CONTEXT ctx = *pInfo->ContextRecord;
+		CrashPrintf( hFile, "Portal 2 crash: exception 0x%08lx at 0x%016llx, thread %lu\r\n",
+			pRec->ExceptionCode, (unsigned long long)(DWORD64)pRec->ExceptionAddress, GetCurrentThreadId() );
+		if ( pRec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && pRec->NumberParameters >= 2 )
+		{
+			CrashPrintf( hFile, "Access violation %s 0x%016llx\r\n",
+				pRec->ExceptionInformation[ 0 ] == 0 ? "reading" : ( pRec->ExceptionInformation[ 0 ] == 1 ? "writing" : "executing" ),
+				(unsigned long long)pRec->ExceptionInformation[ 1 ] );
+		}
+		CrashPrintf( hFile, "\r\nrip=%016llx rsp=%016llx rbp=%016llx\r\nrax=%016llx rbx=%016llx rcx=%016llx rdx=%016llx\r\n"
+			"rsi=%016llx rdi=%016llx r8 =%016llx r9 =%016llx\r\n\r\nStack:\r\n",
+			ctx.Rip, ctx.Rsp, ctx.Rbp, ctx.Rax, ctx.Rbx, ctx.Rcx, ctx.Rdx, ctx.Rsi, ctx.Rdi, ctx.R8, ctx.R9 );
+
+		// Unwind with the x64 unwind tables (.pdata), which GCC emits too.
+		for ( int iFrame = 0; iFrame < 64 && ctx.Rip; ++iFrame )
+		{
+			CrashPrintAddress( hFile, iFrame, ctx.Rip );
+			DWORD64 imageBase = 0;
+			PRUNTIME_FUNCTION pFunc = RtlLookupFunctionEntry( ctx.Rip, &imageBase, NULL );
+			if ( pFunc )
+			{
+				PVOID handlerData = NULL;
+				DWORD64 establisherFrame = 0;
+				RtlVirtualUnwind( UNW_FLAG_NHANDLER, imageBase, ctx.Rip, pFunc, &ctx, &handlerData, &establisherFrame, NULL );
+			}
+			else
+			{
+				// Leaf function: the return address is at [rsp].
+				if ( IsBadReadPtr( (void *)ctx.Rsp, sizeof( DWORD64 ) ) )
+					break;
+				ctx.Rip = *(DWORD64 *)ctx.Rsp;
+				ctx.Rsp += sizeof( DWORD64 );
+			}
+		}
+		CrashPrintf( hFile, "\r\nResolve a frame: addr2line -f -C -e <game>\\bin\\<module> <addr2line address>\r\n" );
+		CloseHandle( hFile );
+	}
+
+	// Minidump through dbghelp, loaded at crash time so the launcher doesn't link it.
+	typedef BOOL ( WINAPI *MiniDumpWriteDump_t )( HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION, PMINIDUMP_USER_STREAM_INFORMATION, PMINIDUMP_CALLBACK_INFORMATION );
+	HMODULE hDbgHelp = LoadLibraryA( "dbghelp.dll" );
+	MiniDumpWriteDump_t pfnWriteDump = hDbgHelp ? (MiniDumpWriteDump_t)GetProcAddress( hDbgHelp, "MiniDumpWriteDump" ) : NULL;
+	bool bDump = false;
+	if ( pfnWriteDump )
+	{
+		HANDLE hDump = CreateFileA( szDmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
+		if ( hDump != INVALID_HANDLE_VALUE )
+		{
+			MINIDUMP_EXCEPTION_INFORMATION mei;
+			mei.ThreadId = GetCurrentThreadId();
+			mei.ExceptionPointers = pInfo;
+			mei.ClientPointers = FALSE;
+			bDump = !!pfnWriteDump( GetCurrentProcess(), GetCurrentProcessId(), hDump,
+				(MINIDUMP_TYPE)( MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules ),
+				&mei, NULL, NULL );
+			CloseHandle( hDump );
+			if ( !bDump )
+				DeleteFileA( szDmp );
+		}
+	}
+
+	char szMsg[ 1024 ];
+	_snprintf( szMsg, sizeof( szMsg ), "Portal 2 crashed (exception 0x%08lx).\n\nReport: %s%s%s",
+		pInfo->ExceptionRecord->ExceptionCode, szTxt, bDump ? "\nMinidump: " : "", bDump ? szDmp : "" );
+	MessageBoxA( NULL, szMsg, "Portal 2", MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND );
+	return EXCEPTION_EXECUTE_HANDLER;
+}
+
+static void InstallCrashHandler( const char *pszExePath )
+{
+	strncpy( g_szCrashDir, pszExePath, sizeof( g_szCrashDir ) - 1 );
+	char *pSlash = strrchr( g_szCrashDir, '\\' );
+	if ( pSlash )
+		pSlash[ 1 ] = 0;
+	else
+		g_szCrashDir[ 0 ] = 0;
+	SetUnhandledExceptionFilter( CrashUnhandledExceptionFilter );
+}
+#endif
+
 int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow )
 {
+#if defined( _WIN64 ) && !defined( _X360 )
+	{
+		char szExe[ MAX_PATH ];
+		if ( GetModuleFileNameA( hInstance, szExe, sizeof( szExe ) ) )
+			InstallCrashHandler( szExe );
+	}
+#endif
+
 	// Declare DPI awareness before any window exists. A DPI-unaware process gets
 	// virtualized (scaled) cursor coordinates: at 200% display scaling, mouselook's
 	// GetCursorPos/SetCursorPos recentering rounds small moves (a laptop trackpad's
