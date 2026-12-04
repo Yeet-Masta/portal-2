@@ -1,0 +1,127 @@
+name: Build
+
+# Builds Linux and Windows, each with build.py's default flags (-O1 -g) and
+# with --opt (-O2). When all four pass on a push to main (or a manual run),
+# the --opt builds are attached to a draft GitHub release (publish it by hand).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (${{ matrix.flavor }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [default, opt]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libsdl2-dev libfreetype-dev libfontconfig-dev \
+            libjpeg-turbo8-dev libcurl4-openssl-dev libbz2-dev uuid-dev zlib1g-dev \
+            libavformat-dev libavcodec-dev libswscale-dev libswresample-dev libavutil-dev \
+            meson ninja-build glslang-tools
+
+      - name: Build
+        run: python3 build.py --platform linux -j "$(nproc)" ${{ matrix.flavor == 'opt' && '--opt' || '' }} all
+
+      - name: Package
+        if: matrix.flavor == 'opt'
+        run: tar -C build_linux -czf portal2-linux-x86_64.tar.gz game
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.flavor == 'opt'
+        with:
+          name: linux-opt
+          path: portal2-linux-x86_64.tar.gz
+          retention-days: 7
+
+  windows:
+    name: Windows (${{ matrix.flavor }})
+    runs-on: windows-2022
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [default, opt]
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      # The tree's CRLF/Latin-1 files and thirdparty/patches must stay byte-exact.
+      - name: Keep line endings
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-python
+            git
+            zip
+
+      - name: Build
+        run: python build.py --platform windows -j "$(nproc)" ${{ matrix.flavor == 'opt' && '--opt' || '' }} all
+
+      - name: Package
+        if: matrix.flavor == 'opt'
+        run: cd build_windows && zip -qr ../portal2-windows-x64.zip game
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.flavor == 'opt'
+        with:
+          name: windows-opt
+          path: portal2-windows-x64.zip
+          retention-days: 7
+
+  release:
+    name: Release
+    needs: [linux, windows]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-${GITHUB_RUN_NUMBER}"
+          sha="${GITHUB_SHA::8}"
+          cat > notes.md <<EOF
+          Automatic build of ${GITHUB_SHA} (-O2, \`build.py --opt\`).
+
+          Binaries only: link your own retail Portal 2 content next to them
+          (see AGENTS.md, "Running With Retail Assets"). Never copy the retail \`bin\` folders over these.
+
+          - \`portal2-windows-x64.zip\`: run \`portal2.exe\` from the \`game\` folder
+            (needs \`d3dx9_43.dll\`; Steam's Portal 2 install has it).
+          - \`portal2-linux-x86_64.tar.gz\`: run \`./portal2_linux\` from the \`game\` folder.
+          EOF
+          gh release create "$tag" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Build ${GITHUB_RUN_NUMBER} (${sha})" \
+            --notes-file notes.md \n            --draft
