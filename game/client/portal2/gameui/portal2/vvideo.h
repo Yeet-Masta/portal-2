@@ -14,6 +14,15 @@
 // Matched to number of entries in .RES file
 #define MAX_DYNAMIC_VIDEO_MODES 43
 
+// Portal 2 port: the (console-only) split-screen direction drop-down sets the
+// FPS overlay instead: Off, In-Game (cl_showfps 2) or DXVK's own HUD. The choice
+// goes to portal2/cfg/fps_overlay.txt; the launcher applies it at start-up
+// (DXVK_HUD has to be set before the renderer loads).
+#if defined( POSIX ) || ( defined( _WIN64 ) && !defined( _X360 ) )
+#define P2_FPS_OVERLAY
+#define FPS_OVERLAY_FILE	"portal2/cfg/fps_overlay.txt"
+#endif
+
 namespace BaseModUI {
 
 class DropDownMenu;
@@ -78,6 +87,9 @@ private:
 	bool	m_bWindowed;
 	bool	m_bNoBorder;
 	int		m_nPowerSavingsMode;
+#ifdef P2_FPS_OVERLAY
+	int		m_iFpsOverlay;		// 0 off, 1 in-game (cl_showfps), 2 DXVK HUD
+#endif
 
 	int		m_iCurrentResolutionWidth;
 	int		m_iCurrentResolutionHeight;

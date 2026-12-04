@@ -16,6 +16,7 @@
 #include "modes.h"
 #include "videocfg/videocfg.h"
 #include "vgenericconfirmation.h"
+#include "tier0/icommandline.h"
 
 #include "materialsystem/materialsystem_config.h"
 
@@ -30,6 +31,42 @@ using namespace vgui;
 using namespace BaseModUI;
 
 #define VIDEO_ANTIALIAS_COMMAND_PREFIX "_antialias"
+
+#ifdef P2_RENDERER_SWITCH
+#ifdef _WIN32
+#define RENDERER_NAME_DEFAULT	"Direct3D 9"
+#define RENDERER_PARM_DEFAULT	"-d3d9"
+#define RENDERER_FILE_DEFAULT	"d3d9\n"
+#else
+#define RENDERER_NAME_DEFAULT	"OpenGL"
+#define RENDERER_PARM_DEFAULT	"-opengl"
+#define RENDERER_FILE_DEFAULT	"opengl\n"
+#endif
+#define RENDERER_FILE			"portal2/cfg/renderer.txt"
+
+// Same rule as the renderer (shaderdevicedx8.cpp WantVulkanRenderer on Windows,
+// TOGL_UseVulkanRenderer elsewhere): command line first, then renderer.txt.
+static bool RendererFileWantsVulkan()
+{
+	bool bVulkan = false;
+	if ( FILE *f = fopen( RENDERER_FILE, "r" ) )
+	{
+		char buf[32] = {};
+		bVulkan = ( fgets( buf, sizeof( buf ), f ) != NULL ) && !V_strnicmp( buf, "vulkan", 6 );
+		fclose( f );
+	}
+	return bVulkan;
+}
+
+static bool RendererWantsVulkan()
+{
+	if ( CommandLine()->FindParm( RENDERER_PARM_DEFAULT ) )
+		return false;
+	if ( CommandLine()->FindParm( "-vulkan" ) )
+		return true;
+	return RendererFileWantsVulkan();
+}
+#endif
 
 CAdvancedVideo::CAdvancedVideo(Panel *parent, const char *panelName):
 BaseClass(parent, panelName)
@@ -72,6 +109,10 @@ BaseClass(parent, panelName)
 	m_iGPUDetail = 0;
 	m_iCPUDetail = 0;
 	m_iQueuedMode = -1;
+#ifdef P2_RENDERER_SWITCH
+	m_bUseVulkan = false;
+	m_bUseVulkanAtStart = false;
+#endif
 
 	SetFooterEnabled( true );
 	UpdateFooter();
@@ -87,7 +128,16 @@ void CAdvancedVideo::ApplySchemeSettings( vgui::IScheme *pScheme )
 
 	m_drpModelDetail = dynamic_cast< BaseModHybridButton* >( FindChildByName( "DrpModelDetail" ) );
 	m_drpPagedPoolMem = dynamic_cast< BaseModHybridButton* >( FindChildByName( "DrpPagedPoolMem" ) );
-#ifdef POSIX
+#if defined( P2_RENDERER_SWITCH )
+	if ( m_drpPagedPoolMem )
+	{
+		m_drpPagedPoolMem->SetText( "RENDERER (ON RESTART)" );
+		m_drpPagedPoolMem->ModifySelectionString( "PagedPoolMemLow", RENDERER_NAME_DEFAULT );
+		m_drpPagedPoolMem->ModifySelectionString( "PagedPoolMemHigh", "Vulkan" );
+		m_drpPagedPoolMem->EnableListItem( "#GameUI_Medium", false );
+		m_drpPagedPoolMem->SetVisible( true );
+	}
+#elif defined( POSIX )
 	m_drpPagedPoolMem->SetVisible(false);
 	m_drpPagedPoolMem = NULL;
 #endif
@@ -193,6 +243,10 @@ void CAdvancedVideo::GetCurrentSettings( void )
 
 	CGameUIConVarRef mem_level( "mem_level" );
 	m_iPagedPoolMem = clamp( mem_level.GetInt(), 0, 2);
+#ifdef P2_RENDERER_SWITCH
+	m_bUseVulkan = RendererWantsVulkan();
+	m_bUseVulkanAtStart = m_bUseVulkan;
+#endif
 
 	CGameUIConVarRef mat_antialias( "mat_antialias" );
 	CGameUIConVarRef mat_aaquality( "mat_aaquality" );
@@ -535,7 +589,12 @@ void CAdvancedVideo::SetModelDetailState()
 
 void CAdvancedVideo::SetPagedPoolState()
 {
-#ifndef POSIX
+#if defined( P2_RENDERER_SWITCH )
+	if ( m_drpPagedPoolMem )
+	{
+		m_drpPagedPoolMem->SetCurrentSelection( m_bUseVulkan ? "Vulkan" : RENDERER_NAME_DEFAULT );
+	}
+#elif !defined( POSIX )
 	if ( m_drpPagedPoolMem )
 	{
 		switch ( m_iPagedPoolMem )
@@ -729,7 +788,18 @@ void CAdvancedVideo::OnCommand(const char *command)
 			m_bDirtyValues = true;
 		}
 	}
-#ifndef POSIX
+#if defined( P2_RENDERER_SWITCH )
+	else if ( !V_stricmp( command, "PagedPoolMemHigh" ) )
+	{
+		m_bUseVulkan = true;
+		m_bDirtyValues = true;
+	}
+	else if ( !V_stricmp( command, "PagedPoolMemLow" ) )
+	{
+		m_bUseVulkan = false;
+		m_bDirtyValues = true;
+	}
+#elif !defined( POSIX )
 	else if ( !V_stricmp( command, "PagedPoolMemHigh" ) )
 	{
 		if ( !m_bAcceptWarning[VW_PAGEDPOOL] )
@@ -1086,6 +1156,25 @@ void CAdvancedVideo::ApplyChanges()
 
 	CGameUIConVarRef gpu_level( "gpu_level" );
 	gpu_level.SetValue( m_iGPUDetail );
+
+#ifdef P2_RENDERER_SWITCH
+	// Only write the file when the choice changed, so a -vulkan / -d3d9 launch
+	// doesn't get written back as the saved default.
+	if ( m_bUseVulkan != m_bUseVulkanAtStart )
+	{
+		if ( FILE *f = fopen( RENDERER_FILE, "w" ) )
+		{
+			fputs( m_bUseVulkan ? "vulkan\n" : RENDERER_FILE_DEFAULT, f );
+			fclose( f );
+			Msg( "Renderer set to %s; restart Portal 2 to use it.\n", m_bUseVulkan ? "Vulkan" : RENDERER_NAME_DEFAULT );
+		}
+		else
+		{
+			Warning( "Couldn't write %s\n", RENDERER_FILE );
+		}
+		m_bUseVulkanAtStart = m_bUseVulkan;
+	}
+#endif
 
 	// apply changes
 	engine->ClientCmd_Unrestricted( "mat_savechanges\n" );

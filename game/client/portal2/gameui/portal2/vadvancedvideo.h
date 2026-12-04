@@ -24,6 +24,13 @@ struct AAMode_t
 	int m_nQualityLevel;
 };
 
+// Portal 2 port: the Paged Pool Memory drop-down picks the renderer instead
+// (Direct3D 9 or OpenGL vs Vulkan through DXVK). The choice goes to
+// portal2/cfg/renderer.txt, which the renderer reads at the next start.
+#if defined( POSIX ) || ( defined( _WIN64 ) && !defined( _X360 ) )
+#define P2_RENDERER_SWITCH
+#endif
+
 enum VideoWarning_e
 {
 	VW_NONE = 0,
@@ -101,6 +108,10 @@ private:
 	int		m_iQueuedMode;
 	int		m_iGPUDetail;
 	int		m_iCPUDetail;
+#ifdef P2_RENDERER_SWITCH
+	bool	m_bUseVulkan;
+	bool	m_bUseVulkanAtStart;
+#endif
 
 	VideoWarning_e	m_VideoWarning;
 	bool			m_bAcceptWarning[VW_MAXWARNINGS];

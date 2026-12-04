@@ -16,7 +16,7 @@
 #include "modes.h"
 #include "videocfg/videocfg.h"
 #include "vgenericconfirmation.h"
-
+
 #include "materialsystem/materialsystem_config.h"
 
 #ifdef _X360
@@ -73,6 +73,9 @@ m_autodelete_pResourceLoadConditions( (KeyValues*) NULL )
 	m_bPreferRecommendedResolution = false;
 	m_bDirtyValues = false;
 	m_bEnableApply = false;
+#ifdef P2_FPS_OVERLAY
+	m_iFpsOverlay = 0;
+#endif
 
 	SetFooterEnabled( true );
 	UpdateFooter();
@@ -113,6 +116,28 @@ void Video::ApplySchemeSettings( vgui::IScheme *pScheme )
 
 	if ( m_drpSplitScreenDirection )
 	{
+#ifdef P2_FPS_OVERLAY
+		m_drpSplitScreenDirection->SetText( "FPS OVERLAY" );
+		m_drpSplitScreenDirection->ModifySelectionString( "#L4D360UI_SplitScreenDirection_Default", "Off" );
+		m_drpSplitScreenDirection->ModifySelectionString( "#L4D360UI_SplitScreenDirection_Horizontal", "In-Game" );
+		m_drpSplitScreenDirection->ModifySelectionString( "#L4D360UI_SplitScreenDirection_Vertical", "DXVK HUD (Vulkan, on restart)" );
+		m_drpSplitScreenDirection->SetEnabled( true );
+		m_drpSplitScreenDirection->SetVisible( true );
+		m_iFpsOverlay = 0;
+		if ( FILE *f = fopen( FPS_OVERLAY_FILE, "r" ) )
+		{
+			char buf[32] = {};
+			if ( fgets( buf, sizeof( buf ), f ) )
+			{
+				if ( !V_strnicmp( buf, "native", 6 ) )
+					m_iFpsOverlay = 2;
+				else if ( !V_strnicmp( buf, "ingame", 6 ) )
+					m_iFpsOverlay = 1;
+			}
+			fclose( f );
+		}
+		m_drpSplitScreenDirection->SetCurrentSelection( m_iFpsOverlay == 2 ? "DXVK HUD (Vulkan, on restart)" : ( m_iFpsOverlay == 1 ? "In-Game" : "Off" ) );
+#else
 		const AspectRatioInfo_t &aspectRatioInfo = materials->GetAspectRatioInfo();
 		bool bWidescreen = aspectRatioInfo.m_bIsWidescreen;
 
@@ -138,6 +163,7 @@ void Video::ApplySchemeSettings( vgui::IScheme *pScheme )
 				m_drpSplitScreenDirection->SetCurrentSelection( "#L4D360UI_SplitScreenDirection_Default" );
 			}
 		}
+#endif
 	}
 
 	UpdateFooter();
@@ -489,8 +515,12 @@ void Video::OnCommand( const char *command )
 	{
 		if ( m_drpSplitScreenDirection && m_drpSplitScreenDirection->IsEnabled() )
 		{
+#ifdef P2_FPS_OVERLAY
+			m_iFpsOverlay = 0;
+#else
 			CGameUIConVarRef ss_splitmode( "ss_splitmode" );
 			ss_splitmode.SetValue( 0 );
+#endif
 			m_bDirtyValues = true;
 		}
 	}
@@ -498,8 +528,12 @@ void Video::OnCommand( const char *command )
 	{
 		if ( m_drpSplitScreenDirection && m_drpSplitScreenDirection->IsEnabled() )
 		{
+#ifdef P2_FPS_OVERLAY
+			m_iFpsOverlay = 1;
+#else
 			CGameUIConVarRef ss_splitmode( "ss_splitmode" );
 			ss_splitmode.SetValue( 1 );
+#endif
 			m_bDirtyValues = true;
 		}
 	}
@@ -507,8 +541,12 @@ void Video::OnCommand( const char *command )
 	{
 		if ( m_drpSplitScreenDirection && m_drpSplitScreenDirection->IsEnabled() )
 		{
+#ifdef P2_FPS_OVERLAY
+			m_iFpsOverlay = 2;
+#else
 			CGameUIConVarRef ss_splitmode( "ss_splitmode" );
 			ss_splitmode.SetValue( 2 );
+#endif
 			m_bDirtyValues = true;
 		}
 	}
@@ -823,6 +861,17 @@ void Video::ApplyChanges()
 	
 		CGameUIConVarRef mat_powersavingsmode( "mat_powersavingsmode" );
 		mat_powersavingsmode.SetValue( m_nPowerSavingsMode );
+
+#ifdef P2_FPS_OVERLAY
+		if ( FILE *f = fopen( FPS_OVERLAY_FILE, "w" ) )
+		{
+			fputs( m_iFpsOverlay == 2 ? "native\n" : ( m_iFpsOverlay == 1 ? "ingame\n" : "off\n" ), f );
+			fclose( f );
+		}
+		// cl_showfps isn't archived; the launcher sets it again at the next start.
+		// The DXVK HUD needs a restart.
+		engine->ClientCmd_Unrestricted( m_iFpsOverlay == 1 ? "cl_showfps 2\n" : "cl_showfps 0\n" );
+#endif
 
 		// save changes
 		engine->ClientCmd_Unrestricted( "mat_savechanges\n" );

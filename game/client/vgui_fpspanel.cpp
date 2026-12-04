@@ -167,9 +167,38 @@ CFPSPanel::~CFPSPanel( void )
 //-----------------------------------------------------------------------------
 // Purpose: Updates panel to handle the new screen size
 //-----------------------------------------------------------------------------
+#if !defined( _GAMECONSOLE )
+//-----------------------------------------------------------------------------
+// Portal 2 port: DefaultFixedOutline is a fixed 14px font, which is tiny on a
+// high-resolution screen. Use the same face scaled with the screen height
+// (14px up to 1080 lines, 26px at 2000).
+//-----------------------------------------------------------------------------
+static vgui::HFont s_hScaledFPSFont = vgui::INVALID_FONT;
+
+static vgui::HFont GetScaledFPSFont( vgui::HFont hDefault )
+{
+	int nScreenWide, nScreenTall;
+	vgui::surface()->GetScreenSize( nScreenWide, nScreenTall );
+	const int nTall = ( 14 * nScreenTall ) / 1080;
+	if ( nTall <= 14 )
+		return hDefault;
+
+	if ( s_hScaledFPSFont == vgui::INVALID_FONT )
+		s_hScaledFPSFont = vgui::surface()->CreateFont();
+	if ( !vgui::surface()->SetFontGlyphSet( s_hScaledFPSFont, "Lucida Console", nTall, 0, 0, 0, vgui::ISurface::FONTFLAG_OUTLINE ) )
+		return hDefault;
+	return s_hScaledFPSFont;
+}
+#endif
+
 void CFPSPanel::OnScreenSizeChanged(int iOldWide, int iOldTall)
 {
 	BaseClass::OnScreenSizeChanged(iOldWide, iOldTall);
+#if !defined( _GAMECONSOLE )
+	vgui::IScheme *pScheme = vgui::scheme()->GetIScheme( GetScheme() );
+	if ( pScheme )
+		m_hFont = GetScaledFPSFont( pScheme->GetFont( "DefaultFixedOutline" ) );
+#endif
 	ComputeSize();
 }
 
@@ -198,6 +227,9 @@ void CFPSPanel::ApplySchemeSettings(vgui::IScheme *pScheme)
 
 	m_hFont = pScheme->GetFont( IsGameConsole() ? "DebugFixed" : "DefaultFixedOutline" );
 	Assert( m_hFont );
+#if !defined( _GAMECONSOLE )
+	m_hFont = GetScaledFPSFont( m_hFont );
+#endif
 
 	ComputeSize();
 }

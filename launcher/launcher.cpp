@@ -1411,6 +1411,76 @@ public:
 //			nCmdShow - 
 // Output : int APIENTRY
 //-----------------------------------------------------------------------------
+#if defined( _WIN64 ) || ( defined( POSIX ) && !defined( _PS3 ) )
+//-----------------------------------------------------------------------------
+// Portal 2 port: FPS overlay chosen in Options > Video (portal2/cfg/fps_overlay.txt,
+// written by gameui's vvideo.cpp). "native" turns on DXVK's HUD, which only exists
+// with the Vulkan renderer; otherwise it falls back to the in-game counter.
+// A DXVK_HUD the user set in the environment is left alone.
+//-----------------------------------------------------------------------------
+static void LauncherSetEnv( const char *pszName, const char *pszValue )
+{
+#ifdef _WIN32
+	SetEnvironmentVariableA( pszName, pszValue );	// DXVK reads the Win32 environment
+	_putenv_s( pszName, pszValue ? pszValue : "" );	// and getenv() the CRT's copy
+#else
+	if ( pszValue )
+		setenv( pszName, pszValue, 1 );
+	else
+		unsetenv( pszName );
+#endif
+}
+
+static void ApplyFpsOverlaySetting()
+{
+	static bool s_bUserDxvkHud = getenv( "DXVK_HUD" ) != NULL;
+	static bool s_bWeSetHud = false;
+
+	int nMode = 0;
+	if ( FILE *f = fopen( "portal2/cfg/fps_overlay.txt", "r" ) )
+	{
+		char buf[32] = {};
+		if ( fgets( buf, sizeof( buf ), f ) )
+		{
+			if ( !Q_strnicmp( buf, "native", 6 ) )
+				nMode = 2;
+			else if ( !Q_strnicmp( buf, "ingame", 6 ) )
+				nMode = 1;
+		}
+		fclose( f );
+	}
+	if ( nMode == 0 && !s_bWeSetHud )
+		return;
+
+	// Same rule the renderer uses: command line first, then portal2/cfg/renderer.txt.
+#ifdef _WIN32
+	const char *pszDefaultParm = "-d3d9";
+#else
+	const char *pszDefaultParm = "-opengl";
+#endif
+	bool bVulkan = false;
+	if ( CommandLine()->FindParm( "-vulkan" ) )
+		bVulkan = true;
+	else if ( !CommandLine()->FindParm( pszDefaultParm ) )
+	{
+		if ( FILE *f = fopen( "portal2/cfg/renderer.txt", "r" ) )
+		{
+			char buf[32] = {};
+			bVulkan = ( fgets( buf, sizeof( buf ), f ) != NULL ) && !Q_strnicmp( buf, "vulkan", 6 );
+			fclose( f );
+		}
+	}
+
+	if ( !s_bUserDxvkHud )
+	{
+		s_bWeSetHud = ( nMode == 2 && bVulkan );
+		LauncherSetEnv( "DXVK_HUD", s_bWeSetHud ? "fps,frametimes,devinfo" : NULL );
+	}
+	if ( ( nMode == 1 || ( nMode == 2 && !bVulkan ) ) && !CommandLine()->FindParm( "+cl_showfps" ) )
+		CommandLine()->AppendParm( "+cl_showfps", "2" );
+}
+#endif
+
 #ifdef WIN32
 extern "C" __declspec(dllexport) int LauncherMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow )
 #elif defined( _PS3 )
@@ -1739,6 +1809,9 @@ extern "C" DLL_EXPORT int LauncherMain( int argc, char **argv )
 	while ( bRestart )
 	{
 		bRestart = false;
+#if defined( _WIN64 ) || ( defined( POSIX ) && !defined( _PS3 ) )
+		ApplyFpsOverlaySetting();
+#endif
 
 		CSourceAppSystemGroup sourceSystems;
 		CSteamApplication steamApplication( &sourceSystems );
