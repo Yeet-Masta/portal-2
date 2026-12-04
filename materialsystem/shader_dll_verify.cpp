@@ -52,7 +52,7 @@ void __declspec( dllexport ) _ftol3( char *pData )
 {
 	pData += SHADER_DLL_VERIFY_DATA_PTR_OFFSET;
 	char *pToFillIn = (char*)&g_Blah;
-	memcpy( pData, &pToFillIn, 4 );
+	memcpy( pData, &pToFillIn, sizeof( pToFillIn ) );	// whole pointer: 4 bytes left the top half of a 64-bit one unset
 }
 
 

@@ -435,7 +435,7 @@ void CShaderSystem::VerifyBaseShaderDLL( CSysModule *pModule )
 	if ( !fn )
 		Error( pErrorStr );
 
-	IShaderDLLVerification *pVerify;
+	IShaderDLLVerification *pVerify = NULL;
 	char *pPtr = (char*)(void*)&pVerify;
 	pPtr -= SHADER_DLL_VERIFY_DATA_PTR_OFFSET;
 	fn( pPtr );
