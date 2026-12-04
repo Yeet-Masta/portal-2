@@ -17,7 +17,7 @@ You need your own retail copy of Portal 2 (Steam) for the game assets. This repo
 ## What Works
 
 - **Native 64-bit binaries**: no Wine, no 32-bit runtime.
-- **Physics via [VPhysics-Jolt](https://github.com/misyltoad/VPhysics-Jolt)**, which replaces the missing 32-bit Havok `vphysics`: cubes, buttons, droppers, elevators and portals.
+- **Physics via [VPhysics-Jolt](https://github.com/RaphaelIT7/VPhysics-Jolt)**, which replaces the missing 32-bit Havok `vphysics`: cubes, buttons, droppers, elevators and portals.
 - **Choreographed scenes and VScript**: Wheatley and GLaDOS dialogue and scripted sequences, with 64-bit Squirrel fixes.
 - **Bink videos** decoded through FFmpeg (`avi/bik_ffmpeg.cpp`), with audio.
 - **Sound**: DirectSound/WASAPI on Windows, SDL on Linux, MP3 via dr_mp3.
