@@ -137,8 +137,18 @@ void CUtlBlockMemory<T,I>::Swap( CUtlBlockMemory< T, I > &mem )
 {
 	V_swap( m_pMemory, mem.m_pMemory );
 	V_swap( m_nBlocks, mem.m_nBlocks );
-	V_swap( m_nIndexMask, mem.m_nIndexMask );
-	V_swap( m_nIndexShift, mem.m_nIndexShift );
+
+	int nIndexMask = m_nIndexMask;
+	int nOtherIndexMask = mem.m_nIndexMask;
+	V_swap( nIndexMask, nOtherIndexMask );
+	m_nIndexMask = nIndexMask;
+	mem.m_nIndexMask = nOtherIndexMask;
+
+	int nIndexShift = m_nIndexShift;
+	int nOtherIndexShift = mem.m_nIndexShift;
+	V_swap( nIndexShift, nOtherIndexShift );
+	m_nIndexShift = nIndexShift;
+	mem.m_nIndexShift = nOtherIndexShift;
 }
 
 
