@@ -533,7 +533,15 @@ InitReturnVal_t CSDLMgr::Init()
 	SET_GL_ATTR(SDL_GL_RED_SIZE, 8);
 	SET_GL_ATTR(SDL_GL_GREEN_SIZE, 8);
 	SET_GL_ATTR(SDL_GL_BLUE_SIZE, 8);
+#ifdef LINUX
+	// No alpha in the window's framebuffer: with 8 alpha bits X11 hands out a 32-bit ARGB visual,
+	// and a compositor (KDE, GNOME) then blends the window with the desktop using whatever alpha
+	// the game left in the backbuffer (see-through, dark menu rows). togl renders into its own
+	// FBOs and only blits color to the window, so the window never needs destination alpha.
+	SET_GL_ATTR(SDL_GL_ALPHA_SIZE, 0);
+#else
 	SET_GL_ATTR(SDL_GL_ALPHA_SIZE, 8);
+#endif
 	SET_GL_ATTR(SDL_GL_DOUBLEBUFFER, 1);
 
 #ifdef OSX

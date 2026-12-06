@@ -4341,7 +4341,7 @@ void GLMContext::GenDebugFontTex( void )
 		
 		//-----------------------------------------------------
 		// fetch elements of font data and make texels... we're doing the whole slab so we don't really need the stride info
-		unsigned long *destTexelPtr = (unsigned long *)lockAddress;
+		uint32 *destTexelPtr = (uint32 *)lockAddress;	// 32-bit RGBA texels (unsigned long is 8 bytes on LP64)
 
 		for( int index = 0; index < 16384; index++ )
 		{

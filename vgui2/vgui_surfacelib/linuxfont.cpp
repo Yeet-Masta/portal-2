@@ -418,6 +418,8 @@ char *CLinuxFont::GetFontFileName( const char *windowsFontName, int flags )
 	int nWidth = FC_WIDTH_NORMAL;
 	 if ( !Q_stricmp( pchFontName, "Tahoma" ) )
 		pchFontName = "Bitstream Vera Sans";
+	else if ( !Q_stricmp( pchFontName, "Lucida Console" ) || !Q_stricmp( pchFontName, "Consolas" ) || !Q_stricmp( pchFontName, "Courier New" ) )
+		pchFontName = "monospace";	// Windows monospace faces: fontconfig otherwise falls back to a proportional sans (console text)
 	else if ( !Q_stricmp( pchFontName, "Arial Black" ) || Q_stristr( pchFontName, "bold" ) )
 		bBold = true;
 

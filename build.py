@@ -1110,6 +1110,7 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
 
 LINUX_PATHMATCH_WRAPS = [
     "freopen", "fopen", "fopen64", "open", "open64", "stat", "lstat", "scandir", "opendir",
+    "stat64", "lstat64", "scandir64",
     "chmod", "chown", "lchown", "symlink", "link", "mknod", "mount", "unlink", "mkfifo",
     "rename", "utime", "utimes", "realpath", "mkdir", "rmdir", "access",
 ]

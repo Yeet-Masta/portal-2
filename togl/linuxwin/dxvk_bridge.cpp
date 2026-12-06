@@ -393,7 +393,11 @@ int32_t DxvkBridge_CreateDevice( void *pD3D9, uint32_t adapter, uint32_t devType
 	::IDirect3DDevice9 *dev = nullptr;
 	HRESULT hr = static_cast<::IDirect3D9 *>( pD3D9 )->CreateDevice(
 		adapter, static_cast<D3DDEVTYPE>( devType ), static_cast<HWND>( hFocusWindow ),
-		behaviorFlags, &pp, &dev );
+		// Source's queued renderer (mat_queue_mode, "Multicore Rendering") calls D3D from the main
+		// thread and the render thread. togl serialises those through GL context ownership, which
+		// Vulkan mode bypasses, so let DXVK lock instead; without it a font-page upload can race a
+		// text draw (random black-box glyphs, blank console lines).
+		behaviorFlags | D3DCREATE_MULTITHREADED, &pp, &dev );
 	if ( SUCCEEDED( hr ) ) {
 		pPP->backBufferWidth = pp.BackBufferWidth;
 		pPP->backBufferHeight = pp.BackBufferHeight;

@@ -275,6 +275,20 @@ const char * GetExecutableFilename()
 	}
 
 	Q_strlower( filename );
+#elif defined( LINUX )
+	// Like Windows' portal2.exe -> "portal2": portal2_linux -> "portal2", so running
+	// without -game picks the right game directory instead of falling back to hl2.
+	filename[0] = 0;
+	ssize_t len = readlink( "/proc/self/exe", exepath, sizeof( exepath ) - 1 );
+	if ( len > 0 )
+	{
+		exepath[len] = 0;
+		V_FileBase( exepath, filename, sizeof( filename ) );
+		Q_strlower( filename );
+		int nLen = V_strlen( filename );
+		if ( nLen > 6 && !V_strcmp( filename + nLen - 6, "_linux" ) )
+			filename[nLen - 6] = 0;
+	}
 #else
 	filename[0] = 0;
 #endif

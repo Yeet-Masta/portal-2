@@ -2960,6 +2960,20 @@ HRESULT	IDirect3DDevice9::Create( IDirect3DDevice9Params *params )
 IDirect3DDevice9::IDirect3DDevice9() :
 	m_nValidMarker( D3D_DEVICE_VALID_MARKER )
 {
+	// Start from a clean state: the DXVK (-vulkan) path in IDirect3D9::CreateDevice never calls Create(),
+	// so without this the render-target/stream/texture slots hold heap garbage (crash on device re-create).
+	m_ctx = NULL;
+	V_memset( m_pRenderTargets, 0, sizeof( m_pRenderTargets ) );
+	m_pDepthStencil = NULL;
+	m_pDefaultColorSurface = NULL;
+	m_pDefaultDepthStencilSurface = NULL;
+	V_memset( m_streams, 0, sizeof( m_streams ) );
+	V_memset( m_vtx_buffers, 0, sizeof( m_vtx_buffers ) );
+	V_memset( m_textures, 0, sizeof( m_textures ) );
+	m_indices.m_idxBuffer = NULL;
+	m_vertexShader = NULL;
+	m_pixelShader = NULL;
+	m_pVertDecl = NULL;
 }
 IDirect3DDevice9::~IDirect3DDevice9()
 {

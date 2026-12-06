@@ -97,6 +97,7 @@ BaseModUI::BaseModHybridButton::BaseModHybridButton( Panel *parent, const char *
 
 	m_iUsablePlayerIndex = USE_EVERYBODY;
 	m_isNavigateTo = false;
+	m_isOpen = false;	// was never initialised: heap garbage left buttons in the Open state (dark cursor bar)
 	m_bOnlyActiveUser = false;
 	m_bIgnoreButtonA = false;
 
@@ -146,6 +147,7 @@ BaseModUI::BaseModHybridButton::BaseModHybridButton( Panel *parent, const char *
 
 	m_iUsablePlayerIndex = USE_EVERYBODY;
 	m_isNavigateTo = false;
+	m_isOpen = false;	// was never initialised: heap garbage left buttons in the Open state (dark cursor bar)
 	m_iUsablePlayerIndex = -1;
 
 	mEnableCondition = EC_ALWAYS;

@@ -796,6 +796,24 @@ extern "C" {
 		return CALL(opendir)( CWrap( name, false ) );
 	}
 
+	// _FILE_OFFSET_BITS=64 redirects stat/lstat/scandir to their *64 names, so wrap those too.
+	WRAP(stat64, int, const char *path, struct stat64 *buf)
+	{
+		return CALL(stat64)( CWrap( path, false ), buf );
+	}
+
+	WRAP(lstat64, int, const char *path, struct stat64 *buf)
+	{
+		return CALL(lstat64)( CWrap( path, false ), buf );
+	}
+
+	WRAP(scandir64, int, const char *dirp, struct dirent64 ***namelist,
+		 int (*filter)(const struct dirent64 *),
+		 int (*compar)(const struct dirent64 **, const struct dirent64 **))
+	{
+		return CALL(scandir64)( CWrap( dirp, false ), namelist, filter, compar );
+	}
+
 #if defined( __GLIBC__ ) && !__GLIBC_PREREQ( 2, 33 )
     // glibc >= 2.33 no longer exports the __xstat family as linkable symbols.
     WRAP(__xstat, int, int __ver, __const char *__filename, struct stat *__stat_buf)
