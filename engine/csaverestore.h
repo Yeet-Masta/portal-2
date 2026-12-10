@@ -161,6 +161,7 @@ private:
 
 	void					AgeSaveList( const char *pName, int count, bool bIsXSave );
 	void					AgeSaveFile( const char *pName, const char *ext, int count, bool bIsXSave );
+	void					CommitSaveFile( const char *pTempName, const char *pFinalName );
 	int						SaveReadHeader( FileHandle_t pFile, GAME_HEADER *pHeader, int readGlobalState );
 	CSaveRestoreData		*LoadSaveData( const char *level );
 	void					ParseSaveTables( CSaveRestoreData *pSaveData, SAVE_HEADER *pHeader, int updateGlobals );

@@ -463,6 +463,31 @@ void CSaveRestore::AgeSaveFile( const char *pName, const char *ext, int count, b
 }
 
 //-----------------------------------------------------------------------------
+// Purpose: gives a finished save its real name (see SaveGameSlot)
+//-----------------------------------------------------------------------------
+void CSaveRestore::CommitSaveFile( const char *pTempName, const char *pFinalName )
+{
+	// Queued after AsyncFinishAllWrites, so the whole save is on disk by now.
+	g_pFileSystem->AsyncFinishAllWrites();
+	if ( !g_pFileSystem->FileExists( pTempName ) )
+	{
+		Warning( "Save failed: %s was not written\n", pTempName );
+		return;
+	}
+
+	// there could be an old version, remove it
+	if ( g_pFileSystem->FileExists( pFinalName ) )
+	{
+		g_pFileSystem->RemoveFile( pFinalName );
+	}
+
+	if ( !g_pFileSystem->RenameFile( pTempName, pFinalName ) )
+	{
+		Warning( "Save failed: couldn't rename %s to %s\n", pTempName, pFinalName );
+	}
+}
+
+//-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
 int CSaveRestore::IsValidSave( void )
@@ -596,6 +621,20 @@ int CSaveRestore::SaveGameSlot( const char *pSaveName, const char *pSaveComment,
 
 	Q_strncpy( m_szSaveGameName, name, sizeof( m_szSaveGameName )) ;
 
+	// PC saves are written under a temporary name and renamed into place once all of the
+	// file is on disk (CommitSaveFile). A game killed mid-save then leaves the previous
+	// save, instead of a truncated one that won't load.
+	char szWriteName[ MAX_OSPATH ];
+	const bool bCommitByRename = !IsXSave() && !IsGameConsole();
+	if ( bCommitByRename )
+	{
+		Q_snprintf( szWriteName, sizeof( szWriteName ), "%s.tmp", name );
+	}
+	else
+	{
+		Q_strncpy( szWriteName, name, sizeof( szWriteName ) );
+	}
+
 	if ( m_bClearSaveDir )
 	{
 		m_bClearSaveDir = false;
@@ -692,7 +731,7 @@ int CSaveRestore::SaveGameSlot( const char *pSaveName, const char *pSaveComment,
 	// open the file to validate it exists, and to clear it
 	if ( bClearFile && !IsGameConsole() )
 	{		
-		FileHandle_t pSaveFile = g_pSaveRestoreFileSystem->Open( name, "wb" );
+		FileHandle_t pSaveFile = g_pSaveRestoreFileSystem->Open( szWriteName, "wb" );
 		if (!pSaveFile)
 		{
 			Msg("Save failed: invalid file name '%s'\n", pSaveName);
@@ -732,12 +771,17 @@ int CSaveRestore::SaveGameSlot( const char *pSaveName, const char *pSaveComment,
 	saveHeader.Put( pSaveData->GetBuffer(), pSaveData->GetCurPos() );
 	
 	// Create the save game container before the directory copy 
-	g_AsyncSaveCallQueue.QueueCall( g_pSaveRestoreFileSystem, &ISaveRestoreFileSystem::AsyncWrite, CUtlEnvelope<const char *>(name), saveHeader.Base(), saveHeader.TellPut(), true, false, (FSAsyncControl_t *) NULL );
-	g_AsyncSaveCallQueue.QueueCall( this, &CSaveRestore::DirectoryCopy, CUtlEnvelope<const char *>(hlPath), CUtlEnvelope<const char *>(name), m_bIsXSave );
+	g_AsyncSaveCallQueue.QueueCall( g_pSaveRestoreFileSystem, &ISaveRestoreFileSystem::AsyncWrite, CUtlEnvelope<const char *>(szWriteName), saveHeader.Base(), saveHeader.TellPut(), true, false, (FSAsyncControl_t *) NULL );
+	g_AsyncSaveCallQueue.QueueCall( this, &CSaveRestore::DirectoryCopy, CUtlEnvelope<const char *>(hlPath), CUtlEnvelope<const char *>(szWriteName), m_bIsXSave );
 
 	// Finish all writes and close the save game container
 	// @TODO: this async finish all writes has to go away, very expensive and will make game hitchy. switch to a wait on the last async op
 	g_AsyncSaveCallQueue.QueueCall( g_pFileSystem, &IFileSystem::AsyncFinishAllWrites );
+
+	if ( bCommitByRename )
+	{
+		g_AsyncSaveCallQueue.QueueCall( this, &CSaveRestore::CommitSaveFile, CUtlEnvelope<const char *>(szWriteName), CUtlEnvelope<const char *>(name) );
+	}
 	
 	if ( IsXSave() && StorageDeviceValid() )
 	{

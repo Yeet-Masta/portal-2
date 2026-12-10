@@ -412,7 +412,9 @@ private:
 //---------------------------------------------------------
 // Append to a file
 //---------------------------------------------------------
-static int g_nAsyncWriteJobs;
+// Interlocked: write jobs are created on the caller's thread and released on a worker,
+// and AsyncFinishAllWrites skips waiting when this reads 0.
+static CInterlockedInt g_nAsyncWriteJobs;
 
 class CFileAsyncWriteJob : public CFileAsyncJob
 {
