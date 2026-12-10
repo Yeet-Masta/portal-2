@@ -201,8 +201,79 @@ index 5bf8d0c..a5fc876 100644
  	AngularImpulse vAngularImpulse = vec3_origin;
  
  	m_pObject->SetPosition( vNewPosition, QAngle(), false );
+diff --git a/vphysics_jolt/vjolt_controller_shadow.cpp b/vphysics_jolt/vjolt_controller_shadow.cpp
+index 7598eb8..fe53612 100644
+--- a/vphysics_jolt/vjolt_controller_shadow.cpp
++++ b/vphysics_jolt/vjolt_controller_shadow.cpp
+@@ -51,6 +51,51 @@ JoltPhysicsShadowController::~JoltPhysicsShadowController()
+ 
+ //-------------------------------------------------------------------------------------------------
+ 
++void JoltPhysicsShadowController::SaveState( JPH::StateRecorder &recorder ) const
++{
++	recorder.Write( m_targetPosition );
++	recorder.Write( m_targetRotation );
++	recorder.Write( m_lastImpulse );
++	recorder.Write( m_secondsToArrival );
++	recorder.Write( m_maxSpeed );
++	recorder.Write( m_maxDampSpeed );
++	recorder.Write( m_maxAngular );
++	recorder.Write( m_maxDampAngular );
++	recorder.Write( m_teleportDistance );
++	recorder.Write( m_isPhysicallyControlled );
++	recorder.Write( m_allowTranslation );
++	recorder.Write( m_allowRotation );
++	recorder.Write( m_enabled );
++	recorder.Write( m_savedMaterialIndex );
++	recorder.Write( m_savedCallbackFlags );
++	recorder.Write( m_savedMotionType );
++}
++
++// Called right after construction on a restored object. The constructor took the object's
++// current (already shadowed) material, flags and motion type as the "saved" ones, so
++// they are replaced here with the values from before the shadow was attached.
++void JoltPhysicsShadowController::RestoreState( JPH::StateRecorder &recorder )
++{
++	recorder.Read( m_targetPosition );
++	recorder.Read( m_targetRotation );
++	recorder.Read( m_lastImpulse );
++	recorder.Read( m_secondsToArrival );
++	recorder.Read( m_maxSpeed );
++	recorder.Read( m_maxDampSpeed );
++	recorder.Read( m_maxAngular );
++	recorder.Read( m_maxDampAngular );
++	recorder.Read( m_teleportDistance );
++	recorder.Read( m_isPhysicallyControlled );
++	recorder.Read( m_allowTranslation );
++	recorder.Read( m_allowRotation );
++	recorder.Read( m_enabled );
++	recorder.Read( m_savedMaterialIndex );
++	recorder.Read( m_savedCallbackFlags );
++	recorder.Read( m_savedMotionType );
++}
++
++//-------------------------------------------------------------------------------------------------
++
+ void JoltPhysicsShadowController::Update( const Vector &position, const QAngle &angles, float timeOffset )
+ {
+ 	JPH::Vec3 targetPosition = SourceToJolt::Distance( position );
+diff --git a/vphysics_jolt/vjolt_controller_shadow.h b/vphysics_jolt/vjolt_controller_shadow.h
+index c00225a..18e57ed 100644
+--- a/vphysics_jolt/vjolt_controller_shadow.h
++++ b/vphysics_jolt/vjolt_controller_shadow.h
+@@ -32,6 +32,10 @@ public:
+ 	// IJoltPhysicsController
+ 	void OnPreSimulate( float flDeltaTime ) override;
+ 
++	// Save/restore with the owning object's state (IVP restored shadows on load too).
++	void SaveState( JPH::StateRecorder &recorder ) const;
++	void RestoreState( JPH::StateRecorder &recorder );
++
+ private:
+ 	JoltPhysicsObject *m_pObject = nullptr;
+ 
 diff --git a/vphysics_jolt/vjolt_environment.cpp b/vphysics_jolt/vjolt_environment.cpp
-index c15b735..cc83565 100755
+index c15b735..bc52e0d 100755
 --- a/vphysics_jolt/vjolt_environment.cpp
 +++ b/vphysics_jolt/vjolt_environment.cpp
 @@ -261,7 +261,7 @@ JoltPhysicsEnvironment::~JoltPhysicsEnvironment()
@@ -258,7 +329,104 @@ index c15b735..cc83565 100755
  }
  
  //-------------------------------------------------------------------------------------------------
-@@ -1445,12 +1450,42 @@ void JoltPhysicsEnvironment::DebugCheckContacts()
+@@ -1092,6 +1097,7 @@ bool JoltPhysicsEnvironment::Save( const physsaveparams_t &params )
+ 			recorder.Write( reinterpret_cast<uintptr_t>( pObject ) );
+ 			bodyCreationSettings.SaveBinaryState( recorder );
+ 			pObject->SaveObjectState( recorder );
++			pObject->SaveShadowState( recorder );
+ 			return true;
+ 		}
+ 		case PIID_IPHYSICSFLUIDCONTROLLER:
+@@ -1136,6 +1142,7 @@ bool JoltPhysicsEnvironment::Save( const physsaveparams_t &params )
+ void JoltPhysicsEnvironment::PreRestore( const physprerestoreparams_t &params )
+ {
+ 	m_SaveRestorePointerMap.clear();
++	m_PendingConstraintRestores.clear();
+ 
+ #if defined( GAME_GMOD_64X )
+ 	Log_Stub( LOG_VJolt ); // Raphael (ToDo): Figure out what happens here normally... I should check the SDK again and see if we have the previous structure used by all other branches.
+@@ -1170,6 +1177,7 @@ bool JoltPhysicsEnvironment::Restore( const physrestoreparams_t &params )
+ 			JPH::Body *pBody = bodyInterface.CreateBody( bodyCreationSettings );
+ 			bodyInterface.AddBody( pBody->GetID(), JPH::EActivation::DontActivate );
+ 			JoltPhysicsObject *pJoltObject = new JoltPhysicsObject( pBody, this, params.pGameData, recorder );
++			pJoltObject->RestoreShadowState( recorder );
+ 
+ 			*params.ppObject = reinterpret_cast< void * >( pJoltObject );
+ 			AddPhysicsSaveRestorePointer( originalPtr, pJoltObject );
+@@ -1207,10 +1215,29 @@ bool JoltPhysicsEnvironment::Restore( const physrestoreparams_t &params )
+ 			JoltPhysicsObject* pAttObject = LookupPhysicsSaveRestorePointer< JoltPhysicsObject >( attObjectPtr );
+ 
+ 			const JPH::TwoBodyConstraintSettings *pSettings = static_cast< const JPH::TwoBodyConstraintSettings * >( result.Get().GetPtr() );
+-			JPH::Constraint *pConstraint = bodyInterface.CreateConstraint( pSettings, pRefObject->GetBodyID(), pAttObject->GetBodyID() );
+-			pConstraint->RestoreState( recorder );
+-			m_PhysicsSystem.AddConstraint( pConstraint );
+-			JoltPhysicsConstraint* pJoltConstraint = new JoltPhysicsConstraint( this, pRefObject, pAttObject, type, pConstraint, params.pGameData );
++			if ( !pRefObject || !pAttObject )
++			{
++				// Restore runs in save order, one entity at a time, so a constraint can come
++				// before a body it joins (IVP resolved those after the whole restore too).
++				// Read its state now through a scratch constraint and create it in PostRestore.
++				JPH::Ref< JPH::Constraint > pScratch = pSettings->Create( JPH::Body::sFixedToWorld, JPH::Body::sFixedToWorld );
++				pScratch->RestoreState( recorder );
++
++				PendingConstraintRestore_t &pending = m_PendingConstraintRestores.emplace_back();
++				pending.refObjectPtr = refObjectPtr;
++				pending.attObjectPtr = attObjectPtr;
++				pending.type = type;
++				pending.pSettings = result.Get();
++				pending.pState = std::make_unique< JPH::StateRecorderImpl >();
++				pScratch->SaveState( *pending.pState );
++				pending.pGameData = params.pGameData;
++				pending.ppObject = params.ppObject;
++
++				*params.ppObject = nullptr;
++				return true;
++			}
++
++			JoltPhysicsConstraint* pJoltConstraint = CreateRestoredConstraint( pSettings, pRefObject, pAttObject, type, recorder, params.pGameData );
+ 			*params.ppObject = reinterpret_cast<void*>( pJoltConstraint );
+ 			AddPhysicsSaveRestorePointer( constraintPtr, pJoltConstraint );
+ 			return true;
+@@ -1236,10 +1263,37 @@ bool JoltPhysicsEnvironment::Restore( const physrestoreparams_t &params )
+ 
+ void JoltPhysicsEnvironment::PostRestore()
+ {
+-	Log_Stub( LOG_VJolt );
++	for ( PendingConstraintRestore_t &pending : m_PendingConstraintRestores )
++	{
++		JoltPhysicsObject *pRefObject = LookupPhysicsSaveRestorePointer< JoltPhysicsObject >( pending.refObjectPtr );
++		JoltPhysicsObject *pAttObject = LookupPhysicsSaveRestorePointer< JoltPhysicsObject >( pending.attObjectPtr );
++		if ( !pRefObject || !pAttObject )
++		{
++			// The game copes with a NULL constraint, as it does with the controllers we can't restore.
++			Log_Warning( LOG_VJolt, "Dropping a restored constraint: its %s object was not restored.\n",
++				pRefObject ? "attached" : "reference" );
++			continue;
++		}
++
++		pending.pState->Rewind();
++		const JPH::TwoBodyConstraintSettings *pSettings = static_cast< const JPH::TwoBodyConstraintSettings * >( pending.pSettings.GetPtr() );
++		*pending.ppObject = CreateRestoredConstraint( pSettings, pRefObject, pAttObject, pending.type, *pending.pState, pending.pGameData );
++	}
++
++	m_PendingConstraintRestores.clear();
+ 	m_SaveRestorePointerMap.clear();
+ }
+ 
++JoltPhysicsConstraint *JoltPhysicsEnvironment::CreateRestoredConstraint( const JPH::TwoBodyConstraintSettings *pSettings, JoltPhysicsObject *pRefObject,
++	JoltPhysicsObject *pAttObject, constraintType_t type, JPH::StateRecorder &state, void *pGameData )
++{
++	JPH::BodyInterface &bodyInterface = m_PhysicsSystem.GetBodyInterfaceNoLock();
++	JPH::Constraint *pConstraint = bodyInterface.CreateConstraint( pSettings, pRefObject->GetBodyID(), pAttObject->GetBodyID() );
++	pConstraint->RestoreState( state );
++	m_PhysicsSystem.AddConstraint( pConstraint );
++	return new JoltPhysicsConstraint( this, pRefObject, pAttObject, type, pConstraint, pGameData );
++}
++
+ //-------------------------------------------------------------------------------------------------
+ 
+ bool JoltPhysicsEnvironment::IsCollisionModelUsed( CPhysCollide *pCollide ) const
+@@ -1445,12 +1499,42 @@ void JoltPhysicsEnvironment::DebugCheckContacts()
  
  void JoltPhysicsEnvironment::SetAlternateGravity( const Vector &gravityVector )
  {
@@ -303,7 +471,7 @@ index c15b735..cc83565 100755
  }
  
  //-------------------------------------------------------------------------------------------------
-@@ -1470,26 +1505,26 @@ void JoltPhysicsEnvironment::ForceObjectsToSleep( IPhysicsObject **pList, int li
+@@ -1470,26 +1554,26 @@ void JoltPhysicsEnvironment::ForceObjectsToSleep( IPhysicsObject **pList, int li
  
  //-------------------------------------------------------------------------------------------------
  
@@ -336,7 +504,7 @@ index c15b735..cc83565 100755
  }
  
  void JoltPhysicsEnvironment::DoneReferencingPreviousCommands( int iCommandNum )
-@@ -1570,10 +1605,30 @@ void JoltPhysicsEnvironment::RemoveDirtyStaticBody( const JPH::BodyID &id )
+@@ -1570,10 +1654,30 @@ void JoltPhysicsEnvironment::RemoveDirtyStaticBody( const JPH::BodyID &id )
  
  //-------------------------------------------------------------------------------------------------
  
@@ -369,10 +537,19 @@ index c15b735..cc83565 100755
  }
  
 diff --git a/vphysics_jolt/vjolt_environment.h b/vphysics_jolt/vjolt_environment.h
-index 6f9e3aa..e4e580a 100644
+index 6f9e3aa..cb1f5c6 100644
 --- a/vphysics_jolt/vjolt_environment.h
 +++ b/vphysics_jolt/vjolt_environment.h
-@@ -180,6 +180,9 @@ public:
+@@ -11,6 +11,8 @@
+ #include "vjolt_constraints.h"
+ #include "vjolt_listener_contact.h"
+ 
++#include <Jolt/Physics/StateRecorderImpl.h>
++
+ class JoltBroadPhaseLayerInterface;
+ class JoltObjectVsBroadPhaseLayerFilter;
+ class JoltObjectLayerPairFilter;
+@@ -180,6 +182,9 @@ public:
  public:
  	JPH::PhysicsSystem* GetPhysicsSystem() { return &m_PhysicsSystem; }
  
@@ -382,7 +559,7 @@ index 6f9e3aa..e4e580a 100644
  	JoltPhysicsDragController* GetDragController() { return m_pDragController; }
  
  	void ObjectTransferHandOver( JoltPhysicsObject* pObject );
-@@ -204,7 +207,7 @@ public:
+@@ -204,7 +209,7 @@ public:
  
  private:
  
@@ -391,7 +568,17 @@ index 6f9e3aa..e4e580a 100644
  	void DeleteDeadObjects();
  
  	template <typename T>
-@@ -223,6 +226,15 @@ private:
+@@ -213,6 +218,9 @@ private:
+ 	template <typename T>
+ 	T* LookupPhysicsSaveRestorePointer( uintp oldPtr );
+ 
++	JoltPhysicsConstraint *CreateRestoredConstraint( const JPH::TwoBodyConstraintSettings *pSettings, JoltPhysicsObject *pRefObject,
++		JoltPhysicsObject *pAttObject, constraintType_t type, JPH::StateRecorder &state, void *pGameData );
++
+ 	void HandleDebugDumpingEnvironment( void* pReturnAddress );
+ 
+ 	bool m_bSimulating = false;
+@@ -223,6 +231,15 @@ private:
  	bool m_bUseEnhancedEdgeDetection = true;
  	float m_flStepTime = 1.0f / 60.0f;
  
@@ -407,6 +594,27 @@ index 6f9e3aa..e4e580a 100644
  	// Owned. Also stored in m_pPhysicsControllers so OnPreSimulate is called.
  	JoltPhysicsDragController* m_pDragController = nullptr;
  
+@@ -258,6 +275,20 @@ private:
+ 
+ 	std::unordered_map< uintp, void * > m_SaveRestorePointerMap;
+ 
++	// A constraint restored before one of its bodies (restore runs in save order,
++	// entity by entity). Its state is kept here and it is created in PostRestore.
++	struct PendingConstraintRestore_t
++	{
++		uintp refObjectPtr;
++		uintp attObjectPtr;
++		constraintType_t type;
++		JPH::Ref< JPH::ConstraintSettings > pSettings;
++		std::unique_ptr< JPH::StateRecorderImpl > pState;
++		void *pGameData;
++		void **ppObject;
++	};
++	std::vector< PendingConstraintRestore_t > m_PendingConstraintRestores;
++
+ 	// The physics system that simulates the world
+ 	// The debug overlay to render with (if it was ever passed to us)
+ 	IVJoltDebugOverlay *m_pDebugOverlay = nullptr;
 diff --git a/vphysics_jolt/vjolt_interface.cpp b/vphysics_jolt/vjolt_interface.cpp
 index b4b5e7a..18165ef 100644
 --- a/vphysics_jolt/vjolt_interface.cpp
@@ -420,7 +628,7 @@ index b4b5e7a..18165ef 100644
  	return false;
  }
 diff --git a/vphysics_jolt/vjolt_object.cpp b/vphysics_jolt/vjolt_object.cpp
-index c97cd8c..d50ac11 100755
+index c97cd8c..5975c0a 100755
 --- a/vphysics_jolt/vjolt_object.cpp
 +++ b/vphysics_jolt/vjolt_object.cpp
 @@ -72,7 +72,7 @@ JoltPhysicsObject::JoltPhysicsObject( JPH::Body *pBody, JoltPhysicsEnvironment *
@@ -556,8 +764,54 @@ index c97cd8c..d50ac11 100755
  }
  
  void JoltPhysicsObject::SetCollisionHints( uint32 collisionHints )
+@@ -1513,6 +1573,45 @@ void JoltPhysicsObject::SaveObjectState( JPH::StateRecorder &recorder )
+ 	// Lets just not bother serializing these.
+ }
+ 
++// Marks shadow data after an object's state in a save game. Saves from before
++// shadows were saved don't have it; the bytes read instead belong to whatever
++// follows, and the game's EndBlock() seeks back to the end of this object's block.
++static constexpr uint32 kShadowStateMagic = 0x4A534844; // "JSHD"
++
++void JoltPhysicsObject::SaveShadowState( JPH::StateRecorder &recorder )
++{
++	recorder.Write( kShadowStateMagic );
++	const bool bHasShadow = m_pShadowController != nullptr;
++	recorder.Write( bHasShadow );
++	if ( bHasShadow )
++	{
++		recorder.Write( m_bShadowTemporarilyDisableGravity );
++		m_pShadowController->SaveState( recorder );
++	}
++}
++
++void JoltPhysicsObject::RestoreShadowState( JPH::StateRecorder &recorder )
++{
++	uint32 nMagic = 0;
++	recorder.Read( nMagic );
++	if ( nMagic != kShadowStateMagic )
++		return;
++
++	bool bHasShadow = false;
++	recorder.Read( bHasShadow );
++	if ( !bHasShadow )
++		return;
++
++	// Without this, entities that move their collision through a shadow (bone followers on
++	// animated doors and props, func_door, trains...) stop following after a load.
++	recorder.Read( m_bShadowTemporarilyDisableGravity );
++	if ( !m_pShadowController )
++	{
++		m_pShadowController = static_cast< JoltPhysicsShadowController * >( m_pEnvironment->CreateShadowController( this, false, false ) );
++	}
++	m_pShadowController->RestoreState( recorder );
++}
++
+ void JoltPhysicsObject::RestoreObjectState( JPH::StateRecorder &recorder )
+ {
+ 	// Restore the body's state.
 diff --git a/vphysics_jolt/vjolt_object.h b/vphysics_jolt/vjolt_object.h
-index 2ff5252..5ebe5b0 100644
+index 2ff5252..ca1b8c7 100644
 --- a/vphysics_jolt/vjolt_object.h
 +++ b/vphysics_jolt/vjolt_object.h
 @@ -175,6 +175,8 @@ public:
@@ -569,7 +823,18 @@ index 2ff5252..5ebe5b0 100644
  	JPH::BodyID GetBodyID() { return m_pBody->GetID(); }
  	JPH::Body *GetBody() { return m_pBody; }
  
-@@ -348,6 +350,13 @@ private:
+@@ -210,6 +212,10 @@ public:
+ 	void SaveObjectState( JPH::StateRecorder &recorder );
+ 	void RestoreObjectState( JPH::StateRecorder &recorder );
+ 
++	// Save games only (not SerializeObjectToBuffer, which drops shadows like IVP did).
++	void SaveShadowState( JPH::StateRecorder &recorder );
++	void RestoreShadowState( JPH::StateRecorder &recorder );
++
+ 	void PostSimulation( float flTimestep );
+ 
+ 	unsigned short GetGameMaterial() const
+@@ -348,6 +354,13 @@ private:
  	JoltPhysicsShadowController *m_pShadowController = nullptr;
  	JoltPhysicsFluidController *m_pFluidController = nullptr;
  	bool m_bShadowTemporarilyDisableGravity = false;

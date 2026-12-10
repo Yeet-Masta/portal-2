@@ -1345,6 +1345,11 @@ bool CSave::WriteGameField( const char *pname, void *pData, datamap_t *pRootMap,
 			WriteInterval( pField->fieldName, (interval_t *)pData, pField->fieldSize );
 			break;
 
+		// FIELD_INTEGER64 sorts after FIELD_CUSTOM, so WriteField routes it here, not to WriteBasicField.
+		case FIELD_INTEGER64:
+			WriteData( pField->fieldName, sizeof( int64 ) * pField->fieldSize, (char *)pData );
+			break;
+
 		default:
 			Warning( "Bad field type %d for field '%s' in %s\n", (int)pField->fieldType, pField->fieldName ? pField->fieldName : "?", ( pRootMap && pRootMap->dataClassName ) ? pRootMap->dataClassName : "?" );
 			Assert(0);
@@ -2233,6 +2238,10 @@ void CRestore::ReadGameField( const SaveRestoreRecordHeader_t &header, void *pDe
 
 		case FIELD_INTERVAL:
 			ReadInterval( (interval_t *)pDest, pField->fieldSize, header.size );
+			break;
+
+		case FIELD_INTEGER64:
+			ReadData( (char *)pDest, sizeof( int64 ) * pField->fieldSize, header.size );
 			break;
 
 		default:
