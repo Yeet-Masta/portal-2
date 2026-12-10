@@ -241,7 +241,9 @@ def configure_platform(name: str, opt: bool):
     BASE_DEFINES = list(P["defines"])
 
     BUILD_DIR = ROOT / f"build_{name}"
-    OBJ_DIR = BUILD_DIR / "obj"
+    # -O2 objects get their own folder, so switching between --opt and normal
+    # builds relinks instead of recompiling everything.
+    OBJ_DIR = BUILD_DIR / ("obj_opt" if opt else "obj")
     LIB_DIR = BUILD_DIR / "lib"
     GAME_DIR = BUILD_DIR / "game"
     BIN_DIR = GAME_DIR / "bin"
@@ -866,10 +868,26 @@ def parse_vpc(vpc_path: Path, extra_conds=None):
     }
 
 
+_dep_mtimes = {}
+
+
+def _dep_mtime(path: str) -> float:
+    """mtime of a header, cached for the run: hundreds of objects list the same ones."""
+    t = _dep_mtimes.get(path)
+    if t is None:
+        try:
+            t = os.stat(path).st_mtime
+        except OSError:
+            t = 0.0   # a header that is gone is not, by itself, a reason to recompile
+        _dep_mtimes[path] = t
+    return t
+
+
 def needs_rebuild(src: Path, obj: Path, dep: Path) -> bool:
-    if not obj.exists():
+    try:
+        obj_mtime = obj.stat().st_mtime
+    except OSError:
         return True
-    obj_mtime = obj.stat().st_mtime
     if src.stat().st_mtime > obj_mtime:
         return True
     if dep.exists():
@@ -879,16 +897,43 @@ def needs_rebuild(src: Path, obj: Path, dep: Path) -> bool:
             # "target: dep dep ..." -- split on ": " so Windows drive letters (C:/...) survive
             parts = re.split(r":\s", text, maxsplit=1)
             if len(parts) == 2:
-                deps = parts[1]
-                if HOST_WINDOWS:   # keep "\ " (escaped space), turn path backslashes into '/'
-                    deps = deps.replace("\\ ", "\0").replace("\\", "/").replace("\0", "\\ ")
-                for tok in shlex.split(deps):
-                    p = Path(tok)
-                    if p.exists() and p.stat().st_mtime > obj_mtime:
+                # Make's escapes ("\ " is a space inside a path, "$$" a "$", "\#" a "#"),
+                # undone by hand: shlex.split took most of a no-change build's time.
+                deps = parts[1].replace("\\ ", "\0").replace("$$", "$").replace("\\#", "#")
+                if HOST_WINDOWS:   # path backslashes become '/'
+                    deps = deps.replace("\\", "/")
+                for tok in deps.split():
+                    if _dep_mtime(tok.replace("\0", " ")) > obj_mtime:
                         return True
         except Exception:
             return True
     return False
+
+
+def _link_stamp_file(name: str) -> Path:
+    # Kept per target, not per obj folder: the output is shared by normal and --opt builds.
+    return BUILD_DIR / "link_stamps" / f"{name}.sha1"
+
+
+def link_up_to_date(name: str, out_path: Path, inputs, stamp: str) -> bool:
+    """The output is newer than every input file and was made by this exact command."""
+    try:
+        out_mtime = out_path.stat().st_mtime
+        if _link_stamp_file(name).read_text().strip() != stamp:
+            return False
+        return all(Path(i).stat().st_mtime <= out_mtime for i in inputs)
+    except OSError:
+        return False
+
+
+def write_link_stamp(name: str, stamp):
+    f = _link_stamp_file(name)
+    if stamp is None:
+        if f.exists():
+            f.unlink()
+        return
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(stamp)
 
 
 def compile_one(args):
@@ -1043,6 +1088,11 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     if cfg["type"] == "static":
+        stamp = cmd_hash([AR, "rcs", out_path] + objs)
+        if not force and link_up_to_date(name, out_path, objs, stamp):
+            print(f"  [OK] Static lib up to date -> {out_path}")
+            return True
+        write_link_stamp(name, None)
         if out_path.exists():
             out_path.unlink()
         rsp = target_obj_dir / "objs.rsp"
@@ -1051,10 +1101,12 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
         if proc.returncode != 0:
             print(proc.stderr)
             return False
+        write_link_stamp(name, stamp)
         print(f"  [OK] Static lib -> {out_path}")
         return True
 
     link_cmd = [CXX] + P["arch_flags"] + ["-L" + str(LIB_DIR), "-L" + str(BIN_DIR)] + ["-L" + d for d in P["libdirs"]]
+    implib = None
     if PLATFORM == "linux":
         if cfg["type"] == "dylib":
             link_cmd += ["-shared", f"-Wl,-soname,{out_path.name}",
@@ -1066,7 +1118,8 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
         link_cmd += [f"-Wl,--wrap={fn}" for fn in LINUX_PATHMATCH_WRAPS]
     else:
         if cfg["type"] == "dylib":
-            link_cmd += ["-shared", f"-Wl,--out-implib,{LIB_DIR / ('lib' + out_path.stem + '.dll.a')}"]
+            implib = LIB_DIR / ('lib' + out_path.stem + '.dll.a')
+            link_cmd += ["-shared", f"-Wl,--out-implib,{implib}"]
         link_cmd += ["-static-libgcc", "-static-libstdc++", "-Wl,--enable-stdcall-fixup"]
         if cfg.get("subsystem") == "windows":
             link_cmd.append("-mwindows")
@@ -1096,6 +1149,15 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
     link_cmd += cfg.get("ldflags", [])
     link_cmd += ["-o", str(out_path)]
 
+    # Relink only when an object, one of our libraries or the command changed.
+    # (System and prebuilt libraries found through -l are not checked: -f relinks.)
+    link_inputs = objs + static_libs + [l for l in dyn_libs if not l.startswith("-l")]
+    stamp = cmd_hash(link_cmd + objs)
+    if not force and (implib is None or implib.exists()) and link_up_to_date(name, out_path, link_inputs, stamp):
+        print(f"  [OK] Up to date -> {out_path}")
+        return True
+    write_link_stamp(name, None)
+
     proc = subprocess.run(link_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
     if proc.returncode != 0:
         print(f"  [LINK FAIL] {name}:")
@@ -1104,6 +1166,7 @@ def build_target(name: str, cfg: dict, jobs: int, force: bool = False):
         print("\n".join(l[:400] for l in (errs[:60] + ["  ... raw tail:"] + lines[-15:])))
         return False
 
+    write_link_stamp(name, stamp)
     print(f"  [OK] Built -> {out_path}")
     return True
 

@@ -22,13 +22,13 @@ python3 build.py --platform linux all             # everything (first build ~1-2
 python3 build.py --platform linux server client   # incremental: only changed files recompile
 python3 build.py --platform linux -k all          # keep going past failures to see them all
 python3 build.py --platform linux -f engine       # force-rebuild one target
-python3 build.py --platform linux --opt all       # -O2 instead of -O1 -g (perf testing)
+python3 build.py --platform linux --opt all       # -O2 instead of -O1 -g (perf testing; objects in obj_opt/)
 ```
 
 - Driver: [build.py](build.py). It parses Valve's `.vpc` files for source lists, then compiles with clang (`-O1 -g` by default, so backtraces are useful).
 - Outputs (gitignored): `build_linux/game/portal2_linux`, `build_linux/game/bin/*.so` (engine, tier0, materialsystem, vphysics, …), `build_linux/game/portal2/bin/{client,server,matchmaking}.so`.
 - Build Linux from a Linux clone, not a copy of a Windows checkout: Windows folds case-distinct directories (`build_support/compat_inc/VGUI` vs `vgui`, so `vgui/VGUI.h` goes missing) and `core.autocrlf` gives `thirdparty/patches/*.patch` CRLF, which then fail to apply.
-- Dependency tracking is by mtime + `.d` files: touching a widely included header (`platform.h`, `ssemath.h`) rebuilds most of client/server.
+- Dependency tracking is by mtime + `.d` files: touching a widely included header (`platform.h`, `ssemath.h`) rebuilds most of client/server. A target whose objects and libraries are older than its output, and whose link command is unchanged, is not relinked (stamps in `build_<platform>/link_stamps/`), so a no-change `all` takes seconds. Prebuilt or system libraries found through `-l` aren't checked: use `-f` after changing one. `--opt` objects live in `obj_opt/` and normal ones in `obj/`, so switching only relinks.
 - build.py auto-fetches into gitignored dirs and patches:
   - `thirdparty/vphysics-jolt/` (RaphaelIT7's VPhysics-Jolt fork, `fixed` branch, pinned; build.py re-pins an existing clone when `JOLT_REPO`/`JOLT_COMMIT` change) + [thirdparty/patches/vphysics-jolt-portal2.patch](thirdparty/patches/vphysics-jolt-portal2.patch)
   - `thirdparty/mapbase-rr/` (Source SDK-licensed ResponseRules runtime from Mapbase, pinned) + [thirdparty/patches/responserules-runtime-portal2.patch](thirdparty/patches/responserules-runtime-portal2.patch)
