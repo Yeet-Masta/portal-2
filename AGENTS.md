@@ -105,6 +105,10 @@ Ported from the macOS fork (`siemvk/portal-2-modern-Macos`, togl → DXVK-native
    - Jolt asserts print a `Warning` instead of breaking. The patch is shared with the macOS port (`patches/vphysics-jolt.patch` in Siemvk/portal-2-modern-Macos, minus its inline Min/Max block): keep the two in sync.
    - `JoltPhysicsPlayerController::MaxSpeed` uses a uniform per-axis clamp `Max(velocity.Length(), 100)`, and `OnPostSimulate` uses `GetLinearVelocity()`. Together these prevent cube-jump launches and getting stuck on floor bumps and buttons.
    - Portal 2 header compat (`build_support/compat_inc/vjolt_portal2_compat.h`, force-included): `Min`/`Max`/`Clamp`, `V_isdigit`, and `__builtin_offsetof`.
+   - The fork's remaining `Log_Stub` functions (empty, and silent in this build) aren't reached by Portal 2 with default settings, so don't spend time on them first:
+     - Client physics prediction (`GetPredictedInterface`, `RestorePredictedSimulation`, `DoneReferencingPreviousCommands`) only runs with `cl_predictphysics 1`, which defaults to 0 (retail co-op too). Implementing it means snapshotting the Jolt world per user command.
+     - `ConvexFromPlanes` is only used for NPC ice statues, and `GetDeltaFrameTime` only with `cl_phys_maxticks` (0 on PC). The rest are debug output or have no callers.
+     - A deleted body sends its partners no EndTouch or leave-trigger events (`OnContactRemoved`), but controllers detach destroyed objects themselves and `RemoveTrigger` sends the leave events for everything inside, which is what the excursion funnel relies on when it rebuilds its trigger.
 3. **Case-sensitive filesystem.**
    - At **build** time, `compat_inc/` alias headers fix mis-cased includes.
    - At **run** time, `tier1/pathmatch.cpp` wraps libc file calls (`fopen`, `open`, `stat`, `opendir`, …) via `-Wl,--wrap=` (added by build.py), so retail assets with mixed-case paths resolve. If a file "isn't found" but exists with different case, check that pathmatch is active.
