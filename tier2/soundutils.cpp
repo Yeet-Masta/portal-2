@@ -197,12 +197,26 @@ void CFSIOWriteBinary::close( int file )
 
 void CFSIOWriteBinary::seek( int file, int pos )
 {
+	if ( !file )
+		return;
+
+#ifdef PLATFORM_64BITS
+	g_pFullFileSystem->Seek( LookupSoundHandle( file ), pos, FILESYSTEM_SEEK_HEAD );
+#else
 	g_pFullFileSystem->Seek( (FileHandle_t)file, pos, FILESYSTEM_SEEK_HEAD );
+#endif
 }
 
 unsigned int CFSIOWriteBinary::tell( int file )
 {
+	if ( !file )
+		return 0;
+
+#ifdef PLATFORM_64BITS
+	return g_pFullFileSystem->Tell( LookupSoundHandle( file ) );
+#else
 	return g_pFullFileSystem->Tell( (FileHandle_t)file );
+#endif
 }
 
 

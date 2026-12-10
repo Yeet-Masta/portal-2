@@ -130,7 +130,7 @@ bool CMixerControls::Init()
 
 		// Iterate over each destination line, looking for Play Controls.
 		MIXERCAPS mxcaps;
-		mmr = mixerGetDevCaps((UINT)m_hMixer, &mxcaps, sizeof(mxcaps));
+		mmr = mixerGetDevCaps((UINT_PTR)m_hMixer, &mxcaps, sizeof(mxcaps));
 		if(mmr != MMSYSERR_NOERROR)
 		{
 			continue;

@@ -147,7 +147,7 @@ static LRESULT CALLBACK MatSurfaceWindowProc( HWND hwnd, UINT uMsg, WPARAM wPara
 		if ( IsX360() )
 		{	
 			// First have to insert the edge case event
-			int nRetVal = 0;
+			LRESULT nRetVal = 0;
 			if ( s_ChainedWindowProc )
 			{
 				nRetVal = CallWindowProcW( s_ChainedWindowProc, hwnd, uMsg, wParam, lParam );
@@ -170,7 +170,7 @@ static LRESULT CALLBACK MatSurfaceWindowProc( HWND hwnd, UINT uMsg, WPARAM wPara
 	case WM_SYSKEYDOWN:
 		{
 			// First have to insert the edge case event
-			int nRetVal = 0;
+			LRESULT nRetVal = 0;
 			if ( s_ChainedWindowProc )
 			{
 				nRetVal = CallWindowProcW( s_ChainedWindowProc, hwnd, uMsg, wParam, lParam );
