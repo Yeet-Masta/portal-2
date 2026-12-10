@@ -108,11 +108,16 @@ static char *GetBaseDir( const char *pszBuffer )
 //-----------------------------------------------------------------------------
 // Crash handler (Win64). On an unhandled exception, writes crash_<time>.txt
 // (exception, registers, unwound stack as module+offset with addr2line
-// addresses) and crash_<time>.dmp (minidump) next to the .exe, then tells the
-// user where they are. Not used while a debugger is attached (it gets the
-// exception first). Resolve a frame: addr2line -f -C -e bin\engine.dll 0x<addr>
+// addresses, then the same stack with function names) and crash_<time>.dmp
+// (minidump) next to the .exe, then tells the user where they are. Not used
+// while a debugger is attached (it gets the exception first). For source lines
+// and the objects near a bad address: python build_support/crash_report.py
 //-----------------------------------------------------------------------------
 #include <dbghelp.h>
+#include <stdlib.h>
+#if defined( __GNUC__ )
+#include <cxxabi.h>
+#endif
 
 static char g_szCrashDir[ MAX_PATH ];
 
@@ -171,6 +176,170 @@ static void CrashPrintAddress( HANDLE hFile, int iFrame, DWORD64 addr )
 		(unsigned long long)rva, (unsigned long long)( CrashGetFileImageBase( szModule ) + rva ) );
 }
 
+static void CrashDemangle( const char *pszRaw, char *pszOut, size_t nOut )
+{
+#if defined( __GNUC__ )
+	int status = -1;
+	char *pDemangled = abi::__cxa_demangle( pszRaw, NULL, NULL, &status );
+	if ( pDemangled && status == 0 )
+	{
+		strncpy( pszOut, pDemangled, nOut - 1 );
+		pszOut[ nOut - 1 ] = 0;
+		free( pDemangled );
+		return;
+	}
+	free( pDemangled );
+#endif
+	strncpy( pszOut, pszRaw, nOut - 1 );
+	pszOut[ nOut - 1 ] = 0;
+}
+
+// Function containing rva, from the COFF symbol table that MinGW leaves in the
+// module's file (dbghelp can't read GCC's DWARF). The file is mapped, not read.
+static bool CrashLookupSymbol( const char *pszModulePath, DWORD64 rva, char *pszName, size_t nNameSize, DWORD64 *pOffset )
+{
+	bool bFound = false;
+	HANDLE hFile = CreateFileA( pszModulePath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL );
+	if ( hFile == INVALID_HANDLE_VALUE )
+		return false;
+	LARGE_INTEGER fileSize;
+	HANDLE hMap = NULL;
+	const unsigned char *pBase = NULL;
+	if ( GetFileSizeEx( hFile, &fileSize ) && fileSize.QuadPart > (LONGLONG)sizeof( IMAGE_DOS_HEADER ) )
+	{
+		hMap = CreateFileMappingA( hFile, NULL, PAGE_READONLY, 0, 0, NULL );
+		if ( hMap )
+			pBase = (const unsigned char *)MapViewOfFile( hMap, FILE_MAP_READ, 0, 0, 0 );
+	}
+	if ( pBase )
+	{
+		const ULONGLONG nSize = (ULONGLONG)fileSize.QuadPart;
+		const IMAGE_DOS_HEADER *pDos = (const IMAGE_DOS_HEADER *)pBase;
+		if ( pDos->e_magic == IMAGE_DOS_SIGNATURE && pDos->e_lfanew > 0 && (ULONGLONG)pDos->e_lfanew + sizeof( IMAGE_NT_HEADERS64 ) <= nSize )
+		{
+			const IMAGE_NT_HEADERS64 *pNt = (const IMAGE_NT_HEADERS64 *)( pBase + pDos->e_lfanew );
+			const IMAGE_FILE_HEADER &fh = pNt->FileHeader;
+			const IMAGE_SECTION_HEADER *pSections = (const IMAGE_SECTION_HEADER *)( (const unsigned char *)&pNt->OptionalHeader + fh.SizeOfOptionalHeader );
+			const ULONGLONG symOfs = fh.PointerToSymbolTable;
+			const ULONGLONG nSyms = fh.NumberOfSymbols;
+			const ULONGLONG strOfs = symOfs + nSyms * IMAGE_SIZEOF_SYMBOL;
+			if ( pNt->Signature == IMAGE_NT_SIGNATURE && symOfs && strOfs + 4 <= nSize &&
+				(const unsigned char *)( pSections + fh.NumberOfSections ) <= pBase + nSize )
+			{
+				const ULONGLONG strSize = *(const DWORD *)( pBase + strOfs );
+				ULONGLONG iBest = ~0ull;
+				DWORD bestRva = 0;
+				for ( ULONGLONG i = 0; i < nSyms; i += 1 + ( (const IMAGE_SYMBOL *)( pBase + symOfs + i * IMAGE_SIZEOF_SYMBOL ) )->NumberOfAuxSymbols )
+				{
+					const IMAGE_SYMBOL *pSym = (const IMAGE_SYMBOL *)( pBase + symOfs + i * IMAGE_SIZEOF_SYMBOL );
+					// Functions only (derived type "function" in bits 4-5 of Type).
+					if ( ( pSym->Type & 0x30 ) != 0x20 || pSym->SectionNumber <= 0 || pSym->SectionNumber > fh.NumberOfSections )
+						continue;
+					const DWORD symRva = pSections[ pSym->SectionNumber - 1 ].VirtualAddress + pSym->Value;
+					if ( symRva <= rva && ( iBest == ~0ull || symRva > bestRva ) )
+					{
+						iBest = i;
+						bestRva = symRva;
+					}
+				}
+				if ( iBest != ~0ull )
+				{
+					const IMAGE_SYMBOL *pSym = (const IMAGE_SYMBOL *)( pBase + symOfs + iBest * IMAGE_SIZEOF_SYMBOL );
+					char szRaw[ 1024 ];
+					if ( pSym->N.Name.Short )
+					{
+						memcpy( szRaw, pSym->N.ShortName, 8 );
+						szRaw[ 8 ] = 0;
+					}
+					else
+					{
+						ULONGLONG o = pSym->N.Name.Long, n = 0;
+						while ( o + n < strSize && strOfs + o + n < nSize && n < sizeof( szRaw ) - 1 && pBase[ strOfs + o + n ] )
+						{
+							szRaw[ n ] = pBase[ strOfs + o + n ];
+							++n;
+						}
+						szRaw[ n ] = 0;
+					}
+					CrashDemangle( szRaw, pszName, nNameSize );
+					*pOffset = rva - bestRva;
+					bFound = true;
+				}
+			}
+		}
+		UnmapViewOfFile( pBase );
+	}
+	if ( hMap )
+		CloseHandle( hMap );
+	CloseHandle( hFile );
+	return bFound;
+}
+
+// Nearest exported function at or below rva, for modules without symbols (system DLLs).
+static bool CrashLookupExport( HMODULE hModule, DWORD64 rva, char *pszName, size_t nNameSize, DWORD64 *pOffset )
+{
+	const unsigned char *pBase = (const unsigned char *)hModule;
+	const IMAGE_DOS_HEADER *pDos = (const IMAGE_DOS_HEADER *)pBase;
+	if ( pDos->e_magic != IMAGE_DOS_SIGNATURE )
+		return false;
+	const IMAGE_NT_HEADERS64 *pNt = (const IMAGE_NT_HEADERS64 *)( pBase + pDos->e_lfanew );
+	if ( pNt->Signature != IMAGE_NT_SIGNATURE || pNt->OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_EXPORT )
+		return false;
+	const IMAGE_DATA_DIRECTORY &dir = pNt->OptionalHeader.DataDirectory[ IMAGE_DIRECTORY_ENTRY_EXPORT ];
+	if ( !dir.VirtualAddress || !dir.Size )
+		return false;
+	const IMAGE_EXPORT_DIRECTORY *pExp = (const IMAGE_EXPORT_DIRECTORY *)( pBase + dir.VirtualAddress );
+	const DWORD *pNames = (const DWORD *)( pBase + pExp->AddressOfNames );
+	const WORD *pOrdinals = (const WORD *)( pBase + pExp->AddressOfNameOrdinals );
+	const DWORD *pFunctions = (const DWORD *)( pBase + pExp->AddressOfFunctions );
+	const char *pszBest = NULL;
+	DWORD bestRva = 0;
+	for ( DWORD i = 0; i < pExp->NumberOfNames; ++i )
+	{
+		if ( pOrdinals[ i ] >= pExp->NumberOfFunctions )
+			continue;
+		const DWORD funcRva = pFunctions[ pOrdinals[ i ] ];
+		if ( funcRva >= dir.VirtualAddress && funcRva < dir.VirtualAddress + dir.Size )
+			continue;	// forwarder string, not code
+		if ( funcRva <= rva && ( !pszBest || funcRva > bestRva ) )
+		{
+			pszBest = (const char *)( pBase + pNames[ i ] );
+			bestRva = funcRva;
+		}
+	}
+	if ( !pszBest )
+		return false;
+	CrashDemangle( pszBest, pszName, nNameSize );
+	*pOffset = rva - bestRva;
+	return true;
+}
+
+static void CrashPrintSymbolized( HANDLE hFile, int iFrame, DWORD64 addr )
+{
+	HMODULE hModule = NULL;
+	char szModule[ MAX_PATH ] = "?";
+	if ( !GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)addr, &hModule ) || !hModule )
+	{
+		CrashPrintf( hFile, "  #%-2d 0x%016llx  ?\r\n", iFrame, (unsigned long long)addr );
+		return;
+	}
+	GetModuleFileNameA( hModule, szModule, sizeof( szModule ) );
+	const char *pszName = strrchr( szModule, '\\' );
+	pszName = pszName ? pszName + 1 : szModule;
+	const DWORD64 rva = addr - (DWORD64)hModule;
+	// A return address can be the first byte after a call at the very end of a
+	// function (noreturn callees), so callers are looked up one byte earlier.
+	const DWORD64 lookupRva = iFrame ? rva - 1 : rva;
+	char szSymbol[ 768 ];
+	DWORD64 offset = 0;
+	if ( CrashLookupSymbol( szModule, lookupRva, szSymbol, sizeof( szSymbol ), &offset ) )
+		CrashPrintf( hFile, "  #%-2d %s!%s+0x%llx\r\n", iFrame, pszName, szSymbol, (unsigned long long)( offset + rva - lookupRva ) );
+	else if ( CrashLookupExport( hModule, lookupRva, szSymbol, sizeof( szSymbol ), &offset ) )
+		CrashPrintf( hFile, "  #%-2d %s!%s+0x%llx  (nearest export)\r\n", iFrame, pszName, szSymbol, (unsigned long long)( offset + rva - lookupRva ) );
+	else
+		CrashPrintf( hFile, "  #%-2d %s+0x%llx\r\n", iFrame, pszName, (unsigned long long)rva );
+}
+
 static LONG WINAPI CrashUnhandledExceptionFilter( EXCEPTION_POINTERS *pInfo )
 {
 	static volatile LONG s_bInHandler = 0;
@@ -185,6 +354,8 @@ static LONG WINAPI CrashUnhandledExceptionFilter( EXCEPTION_POINTERS *pInfo )
 	_snprintf( szTxt, sizeof( szTxt ), "%s.txt", szBase );
 	_snprintf( szDmp, sizeof( szDmp ), "%s.dmp", szBase );
 
+	DWORD64 frames[ 64 ];
+	int nFrames = 0;
 	HANDLE hFile = CreateFileA( szTxt, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
 	if ( hFile != INVALID_HANDLE_VALUE )
 	{
@@ -205,6 +376,7 @@ static LONG WINAPI CrashUnhandledExceptionFilter( EXCEPTION_POINTERS *pInfo )
 		// Unwind with the x64 unwind tables (.pdata), which GCC emits too.
 		for ( int iFrame = 0; iFrame < 64 && ctx.Rip; ++iFrame )
 		{
+			frames[ nFrames++ ] = ctx.Rip;
 			CrashPrintAddress( hFile, iFrame, ctx.Rip );
 			DWORD64 imageBase = 0;
 			PRUNTIME_FUNCTION pFunc = RtlLookupFunctionEntry( ctx.Rip, &imageBase, NULL );
@@ -247,6 +419,23 @@ static LONG WINAPI CrashUnhandledExceptionFilter( EXCEPTION_POINTERS *pInfo )
 			CloseHandle( hDump );
 			if ( !bDump )
 				DeleteFileA( szDmp );
+		}
+	}
+
+	// Function names last: they come from each module's file on disk and are
+	// demangled on the heap, which can fail if the heap is what broke, so the
+	// raw stack and the minidump are written first.
+	if ( nFrames )
+	{
+		HANDLE hAppend = CreateFileA( szTxt, FILE_APPEND_DATA, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL );
+		if ( hAppend != INVALID_HANDLE_VALUE )
+		{
+			CrashPrintf( hAppend, "\r\nStack with function names:\r\n" );
+			for ( int i = 0; i < nFrames; ++i )
+				CrashPrintSymbolized( hAppend, i, frames[ i ] );
+			CrashPrintf( hAppend, "\r\nSource lines, and the objects near the fault (from the .dmp):\r\n"
+				"  python build_support/crash_report.py %s\r\n", bDump ? szDmp : szTxt );
+			CloseHandle( hAppend );
 		}
 	}
 
