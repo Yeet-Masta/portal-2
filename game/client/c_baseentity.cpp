@@ -49,7 +49,127 @@
 #endif
 
 // memdbgon must be the last include file in a .cpp file!!!
+#include "tier0/icommandline.h"
+
+// memdbgon must be the last include in this file!
 #include "tier0/memdbgon.h"
+
+//-----------------------------------------------------------------------------
+// EntGuard: debug aid for a heap scribble that lands on C_BaseEntity::m_ModelName
+// (and the 4-byte padding before it) and crashes CSave::WriteString on autosave.
+// Every frame, and before each entity is saved, every client entity is checked:
+// that padding is zeroed at allocation and never written, so a non-zero value (or
+// a non-canonical m_ModelName) means a stray write. A hit is logged with the
+// entity's class, repaired so the save survives, and passed to
+// EntGuard_OnCorruption(), where a debugger can arm a hardware watchpoint on the
+// address to catch the next write. With -entguard (Windows), entities also get
+// their own pages and freed entities are decommitted, so a write through a stale
+// entity pointer faults inside the writer.
+//-----------------------------------------------------------------------------
+volatile void *g_pEntGuardLastHole = NULL;
+int g_nEntGuardHits = 0;
+
+NOINLINE void EntGuard_OnCorruption( C_BaseEntity *pEnt, void *pHole )
+{
+	g_pEntGuardLastHole = pHole;
+}
+
+static void EntGuard_CheckEntity( C_BaseEntity *pEnt, size_t ofsHole, size_t nHoleBytes, size_t ofsName, const char *pszWhen )
+{
+	byte *pBase = (byte *)pEnt;
+	uint32 nHole = ( nHoleBytes == 4 ) ? *(uint32 *)( pBase + ofsHole ) : 0;
+	uintp nName = *(uintp *)( pBase + ofsName );
+	bool bBadName = false;
+#ifdef PLATFORM_64BITS
+	bBadName = nName && ( nName < 0x10000 || nName > (uintp)0x00007FFFFFFFFFFFull );
+#endif
+	if ( !nHole && !bBadName )
+		return;
+
+	++g_nEntGuardHits;
+	const model_t *pModel = pEnt->GetModel();
+	const char *pszModel = pModel ? modelinfo->GetModelName( pModel ) : NULL;
+	Warning( "[entguard] %s: corrupted C_BaseEntity #%d '%s' at %p (model '%s'): pad=%08x m_ModelName=%016llx, frame %d, hit %d\n",
+		pszWhen, pEnt->entindex(), pEnt->GetClassname(), pEnt, pszModel ? pszModel : "", nHole,
+		(unsigned long long)nName, gpGlobals ? gpGlobals->framecount : -1, g_nEntGuardHits );
+
+	char szHex[ 48 * 3 + 1 ];
+	byte *pDump = pBase + ofsHole - 16;
+	for ( int i = 0; i < 48; ++i )
+	{
+		Q_snprintf( szHex + i * 3, 4, "%02x ", pDump[i] );
+	}
+	Warning( "[entguard]   bytes @%p (pad at +16): %s\n", pDump, szHex );
+
+	// Repair before calling the hook, so a watchpoint armed there only sees the next stray write.
+	if ( nHoleBytes == 4 )
+	{
+		*(uint32 *)( pBase + ofsHole ) = 0;
+	}
+	*(const char **)( pBase + ofsName ) = pszModel;
+	EntGuard_OnCorruption( pEnt, pBase + ofsHole );
+}
+
+static void EntGuard_CheckAll( size_t ofsHole, size_t nHoleBytes, size_t ofsName, const char *pszWhen )
+{
+	for ( C_BaseEntity *pEnt = ClientEntityList().FirstBaseEntity(); pEnt; pEnt = ClientEntityList().NextBaseEntity( pEnt ) )
+	{
+		EntGuard_CheckEntity( pEnt, ofsHole, nHoleBytes, ofsName, pszWhen );
+	}
+}
+
+// Used inside C_BaseEntity members, which may name the private fields.
+#define ENTGUARD_LAYOUT \
+	( offsetof( C_BaseEntity, m_hOldMoveParent ) + sizeof( ((C_BaseEntity *)0)->m_hOldMoveParent ) ), \
+	( offsetof( C_BaseEntity, m_ModelName ) - ( offsetof( C_BaseEntity, m_hOldMoveParent ) + sizeof( ((C_BaseEntity *)0)->m_hOldMoveParent ) ) ), \
+	offsetof( C_BaseEntity, m_ModelName )
+
+#ifdef _WIN32
+struct EntGuardHeader_t
+{
+	void *m_pBase;
+	size_t m_nCommitted;
+};
+
+static bool EntGuard_AllocEnabled()
+{
+	static int s_nEnabled = -1;
+	if ( s_nEnabled < 0 )
+	{
+		s_nEnabled = CommandLine()->FindParm( "-entguard" ) ? 1 : 0;
+		if ( s_nEnabled )
+		{
+			Msg( "[entguard] page-guarded entity allocations enabled\n" );
+		}
+	}
+	return s_nEnabled == 1;
+}
+
+// The object ends right before a reserved no-access page. On free the pages are
+// decommitted but stay reserved, so the address is never reused and any later
+// access through a stale pointer faults.
+static void *EntGuard_Alloc( size_t nSize )
+{
+	size_t nObj = ( nSize + 15 ) & ~(size_t)15;
+	size_t nCommit = ( nObj + sizeof( EntGuardHeader_t ) + 4095 ) & ~(size_t)4095;
+	byte *pBase = (byte *)VirtualAlloc( NULL, nCommit + 4096, MEM_RESERVE, PAGE_NOACCESS );
+	if ( !pBase || !VirtualAlloc( pBase, nCommit, MEM_COMMIT, PAGE_READWRITE ) )
+	{
+		Error( "[entguard] VirtualAlloc failed for %u bytes\n", (unsigned)nSize );
+	}
+	byte *pObj = pBase + nCommit - nObj;
+	EntGuardHeader_t *pHdr = (EntGuardHeader_t *)pObj - 1;
+	pHdr->m_pBase = pBase;
+	pHdr->m_nCommitted = nCommit;
+	return pObj;
+}
+
+static void EntGuard_Free( void *pMem )
+{
+	EntGuardHeader_t *pHdr = (EntGuardHeader_t *)pMem - 1;
+	VirtualFree( pHdr->m_pBase, pHdr->m_nCommitted, MEM_DECOMMIT );
+}
+#endif
 
 
 #ifdef INTERPOLATEDVAR_PARANOID_MEASUREMENT
@@ -3830,6 +3950,8 @@ static ConVar cl_interpolate( "cl_interpolate", "1.0f", FCVAR_USERINFO | FCVAR_D
 // (static function)
 void C_BaseEntity::InterpolateServerEntities()
 {
+	EntGuard_CheckAll( ENTGUARD_LAYOUT, "frame" );
+
 	VPROF_BUDGET( "C_BaseEntity::InterpolateServerEntities", VPROF_BUDGETGROUP_INTERPOLATION );
 
 	bool bPrevInterpolate = s_bInterpolate;
@@ -4157,6 +4279,10 @@ void *C_BaseEntity::operator new( size_t stAllocateBlock )
 {
 	Assert( stAllocateBlock != 0 );	
 	MEM_ALLOC_CREDIT();
+#ifdef _WIN32
+	if ( EntGuard_AllocEnabled() )
+		return EntGuard_Alloc( stAllocateBlock );
+#endif
 	void *pMem = g_pMemAlloc->Alloc( stAllocateBlock );
 	memset( pMem, 0, stAllocateBlock );
 	return pMem;												
@@ -4174,6 +4300,10 @@ void *C_BaseEntity::operator new[]( size_t stAllocateBlock )
 void *C_BaseEntity::operator new( size_t stAllocateBlock, int nBlockUse, const char *pFileName, int nLine )
 {
 	Assert( stAllocateBlock != 0 );	
+#ifdef _WIN32
+	if ( EntGuard_AllocEnabled() )
+		return EntGuard_Alloc( stAllocateBlock );
+#endif
 	void *pMem = MemAlloc_Alloc( stAllocateBlock, pFileName, nLine );
 	memset( pMem, 0, stAllocateBlock );
 	return pMem;												
@@ -4194,6 +4324,13 @@ void *C_BaseEntity::operator new[]( size_t stAllocateBlock, int nBlockUse, const
 //-----------------------------------------------------------------------------
 void C_BaseEntity::operator delete( void *pMem )
 {
+#ifdef _WIN32
+	if ( pMem && EntGuard_AllocEnabled() )
+	{
+		EntGuard_Free( pMem );
+		return;
+	}
+#endif
 #ifdef _DEBUG
 	// set the memory to a known value
 	int size = g_pMemAlloc->GetSize( pMem );
@@ -6409,6 +6546,8 @@ void C_BaseEntity::OnRestore()
 //-----------------------------------------------------------------------------
 int C_BaseEntity::Save( ISave &save )
 {
+	EntGuard_CheckEntity( this, ENTGUARD_LAYOUT, "save" );
+
 	// loop through the data description list, saving each data desc block
 	int status = SaveDataDescBlock( save, GetDataDescMap() );
 
